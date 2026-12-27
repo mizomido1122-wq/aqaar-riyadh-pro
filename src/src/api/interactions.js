@@ -47,7 +47,7 @@ const TEMPLATES = {
 };
 
 const LOCAL_COMMANDS = new Set([
-  'server-create', 'server-wipe', 'server-info', 'member-info', 'help', 'survey-create',
+  'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock',
   'timeout', 'kick', 'ask', 'questionnaire-create', 'questionnaire-results'
 ]);
@@ -510,7 +510,7 @@ function responsePath(surveyId, userId) {
 }
 
 function parseSurveyQuestions(raw) {
-  const lines = String(raw || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const lines = String(raw || '').split(/\s*;;\s*|\r?\n/).map(line => line.trim()).filter(Boolean);
   if (!lines.length || lines.length > 8) throw new Error('اكتب من سؤال واحد إلى 8 أسئلة، كل سؤال في سطر مستقل.');
   return lines.map((line, index) => {
     const parts = line.replace(/｜/g, '|').split('|').map(part => part.trim()).filter(Boolean);
@@ -792,7 +792,6 @@ async function runLocalCommand(interaction, commandName) {
       return [
         '**أوامر AQAR Discord**',
         '/server-info معلومات السيرفر',
-        '/survey-create title questions multiple إنشاء استبيان تفاعلي حتى 4 أسئلة بخيارات وزر التالي',
         '/member-info user معلومات عضو ورتبه',
         '/announce message إعلان في القناة الحالية (إدارة السيرفر)',
         '/poll question option_a option_b تصويت بخيارين',
@@ -804,14 +803,12 @@ async function runLocalCommand(interaction, commandName) {
         '/ask question سؤال مباشر للذكاء الاصطناعي',
         '/questionnaire-create title questions إنشاء استبيان تفاعلي متعدد الأسئلة',
         '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
-        'صيغة الأسئلة: كل سؤال في سطر، بهذا الشكل: ما اللغة؟ | العربية | English',
+        'صيغة الأسئلة: ما اللغة؟ | العربية | English ;; السؤال التالي | خيار 1 | خيار 2',
         '/server-create template إنشاء قالب داخل السيرفر، لمالك السيرفر فقط',
         '/server-wipe معاينة فقط دون حذف، لمالك السيرفر فقط',
         '',
         'الأوامر التي تعدّل السيرفر تتحقق من صلاحياتك وصلاحيات البوت قبل التنفيذ.'
       ].join('\n');
-    case 'survey-create':
-      return createSurvey(guildId, channelId, interaction, token);
     case 'server-create': {
       const userId = interaction.member?.user?.id || interaction.user?.id;
       await assertOwner(guildId, userId, token);
@@ -877,213 +874,6 @@ async function runLocalCommand(interaction, commandName) {
   }
 }
 
-
-async function surveyBlobRead(sessionId) {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    throw new Error('ميزة الاستبيانات تحتاج إعداد BLOB_READ_WRITE_TOKEN في Vercel.');
-  }
-  const { get } = require('@vercel/blob');
-  const item = await get('aq-surveys/' + sessionId + '.json', { access: 'private' });
-  if (!item) throw new Error('الاستبيان غير موجود أو انتهت صلاحيته.');
-  const raw = await new Response(item.stream).text();
-  return JSON.parse(raw);
-}
-
-async function surveyBlobWrite(sessionId, value) {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    throw new Error('ميزة الاستبيانات تحتاج إعداد BLOB_READ_WRITE_TOKEN في Vercel.');
-  }
-  const { put } = require('@vercel/blob');
-  await put(
-    'aq-surveys/' + sessionId + '.json',
-    JSON.stringify(value),
-    {
-      access: 'private',
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: 'application/json'
-    }
-  );
-}
-
-function surveyComponents(survey, step, userId) {
-  const q = survey.questions[step];
-  const saved = survey.answers[userId]?.[step] || [];
-  const maxValues = survey.multiple ? q.options.length : 1;
-  return [
-    {
-      type: 1,
-      components: [{
-        type: 3,
-        custom_id: 'aqs:s:' + survey.id + ':' + step,
-        placeholder: 'اختر إجابتك',
-        min_values: 1,
-        max_values: maxValues,
-        options: q.options.map((label, index) => ({
-          label: label.slice(0, 100),
-          value: String(index),
-          default: saved.includes(String(index))
-        }))
-      }]
-    },
-    {
-      type: 1,
-      components: [{
-        type: 2,
-        style: 1,
-        label: step === survey.questions.length - 1 ? 'إرسال الإجابات' : 'التالي',
-        custom_id: 'aqs:n:' + survey.id + ':' + step
-      }]
-    }
-  ];
-}
-
-function surveyText(survey, step) {
-  const q = survey.questions[step];
-  return [
-    '📝 **' + survey.title + '**',
-    '**Question ' + (step + 1) + ' of ' + survey.questions.length + '**',
-    '',
-    '**' + q.question + '**',
-    survey.multiple ? 'يمكنك اختيار أكثر من إجابة.' : 'اختر إجابة واحدة.',
-    '',
-    'يتم حفظ إجابات كل عضو بشكل مستقل.'
-  ].join('\n');
-}
-
-async function createSurvey(guildId, channelId, interaction, token) {
-  requireBot(interaction, PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES,
-    'البوت يحتاج صلاحية View Channel وSend Messages في القناة.');
-  const title = String(option(interaction, 'title', 'استبيان')).trim().slice(0, 100);
-  const rawQuestions = String(option(interaction, 'questions', '')).trim();
-  const multiple = Boolean(option(interaction, 'multiple', false));
-
-  const questions = rawQuestions.split(/\s*;;\s*|\r?\n/).map(line => line.trim()).filter(Boolean).map((line, index) => {
-    const parts = line.split('|').map(part => part.trim()).filter(Boolean);
-    if (parts.length < 3) {
-      throw new Error('السؤال ' + (index + 1) + ' غير مكتمل. اكتب: السؤال | الخيار الأول | الخيار الثاني');
-    }
-    if (parts.length > 26) throw new Error('السؤال ' + (index + 1) + ' يحتوي خيارات كثيرة. الحد الأقصى 25.');
-    const question = parts.shift().slice(0, 250);
-    if (question.length < 2) throw new Error('نص السؤال قصير جداً.');
-    return { question, options: parts.map(value => value.slice(0, 100)) };
-  });
-
-  if (questions.length < 1 || questions.length > 4) {
-    throw new Error('اكتب من سؤال واحد إلى 4 أسئلة، كل سؤال في سطر مستقل.');
-  }
-
-  const id = crypto.randomUUID();
-  const survey = {
-    id,
-    guildId,
-    channelId,
-    title,
-    multiple,
-    questions,
-    answers: {},
-    createdAt: new Date().toISOString()
-  };
-
-  await surveyBlobWrite(id, survey);
-  const message = await discordApi('/channels/' + channelId + '/messages', token, {
-    method: 'POST',
-    body: {
-      content: surveyText(survey, 0),
-      components: surveyComponents(survey, 0, interaction.member?.user?.id || interaction.user?.id),
-      allowed_mentions: { parse: [] }
-    }
-  });
-  survey.messageId = message.id;
-  await surveyBlobWrite(id, survey);
-  return 'تم نشر الاستبيان **' + title + '** وفيه ' + questions.length +
-    ' أسئلة. أرسل الرابط أو دع الأعضاء يجيبون داخل القناة.';
-}
-
-async function handleSurveyComponent(interaction, res) {
-  const customId = String(interaction.data?.custom_id || '');
-  const match = customId.match(/^aqs:([sn]):([a-f0-9-]{36}):([0-3])$/i);
-  if (!match) return res.status(400).json({ type: 4, data: { content: 'زر الاستبيان غير صالح.', flags: 64 } });
-
-  const [, action, sessionId, stepText] = match;
-  const step = Number(stepText);
-  const userId = String(interaction.member?.user?.id || interaction.user?.id || '');
-  if (!userId) return res.status(400).json({ type: 4, data: { content: 'تعذر تحديد العضو.', flags: 64 } });
-
-  try {
-    const survey = await surveyBlobRead(sessionId);
-    if (!interaction.guild_id || interaction.guild_id !== survey.guildId) {
-      return res.status(200).json({ type: 4, data: { content: 'هذا الاستبيان تابع لسيرفر آخر.', flags: 64 } });
-    }
-    if (!survey.questions[step]) {
-      return res.status(200).json({ type: 4, data: { content: 'هذا السؤال غير موجود.', flags: 64 } });
-    }
-
-    if (!survey.answers[userId]) survey.answers[userId] = {};
-
-    if (action === 's') {
-      const picked = Array.isArray(interaction.data?.values) ? interaction.data.values : [];
-      const valid = picked.filter(value => /^\d+$/.test(String(value)) && Number(value) < survey.questions[step].options.length);
-      if (!valid.length) {
-        return res.status(200).json({ type: 4, data: { content: 'اختر إجابة واحدة على الأقل.', flags: 64 } });
-      }
-      if (!survey.multiple && valid.length > 1) valid.splice(1);
-      survey.answers[userId][step] = valid;
-      await surveyBlobWrite(sessionId, survey);
-      return res.status(200).json({
-        type: 7,
-        data: {
-          content: surveyText(survey, step) + '\n\n✅ تم حفظ اختيارك، اضغط التالي للمتابعة.',
-          components: surveyComponents(survey, step, userId),
-          allowed_mentions: { parse: [] }
-        }
-      });
-    }
-
-    const saved = survey.answers[userId][step];
-    if (!Array.isArray(saved) || !saved.length) {
-      return res.status(200).json({ type: 4, data: { content: 'اختر إجابتك أولاً ثم اضغط التالي.', flags: 64 } });
-    }
-
-    if (step < survey.questions.length - 1) {
-      const nextStep = step + 1;
-      return res.status(200).json({
-        type: 7,
-        data: {
-          content: surveyText(survey, nextStep),
-          components: surveyComponents(survey, nextStep, userId),
-          allowed_mentions: { parse: [] }
-        }
-      });
-    }
-
-    survey.submissions = survey.submissions || {};
-    survey.submissions[userId] = {
-      answers: survey.answers[userId],
-      submittedAt: new Date().toISOString()
-    };
-    await surveyBlobWrite(sessionId, survey);
-    const lines = survey.questions.map((q, index) => {
-      const picked = survey.answers[userId][index] || [];
-      return '**' + (index + 1) + '. ' + q.question + '**\n' +
-        (picked.map(value => q.options[Number(value)]).filter(Boolean).join('، ') || 'بدون إجابة');
-    });
-    return res.status(200).json({
-      type: 7,
-      data: {
-        content: '✅ **تم إرسال إجاباتك في ' + survey.title + '**\n\n' + lines.join('\n\n'),
-        components: [],
-        allowed_mentions: { parse: [] }
-      }
-    });
-  } catch (error) {
-    console.error('Survey component failed:', error?.message || error);
-    return res.status(200).json({
-      type: 4,
-      data: { content: 'تعذر تحديث الاستبيان: ' + String(error?.message || 'خطأ غير معروف').slice(0, 1500), flags: 64 }
-    });
-  }
-}
 
 async function forwardInteraction(raw, signature, timestamp, signal) {
   const response = await fetch(BACKEND_URL + '/api/interactions', {
