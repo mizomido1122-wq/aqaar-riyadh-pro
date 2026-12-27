@@ -29,6 +29,19 @@ const commands = [
     name: 'member-info', description: 'عرض معلومات عضو ورتبه',
     options: [{ type: 6, name: 'user', description: 'العضو المطلوب', required: true }]
   },
+  {
+    name: 'channel-create', description: 'إنشاء قناة نصية في السيرفر الحالي',
+    default_member_permissions: '16',
+    options: [
+      { type: 3, name: 'name', description: 'اسم القناة', required: true, min_length: 2, max_length: 90 },
+      { type: 3, name: 'topic', description: 'وصف القناة (اختياري)', required: false, max_length: 1024 }
+    ]
+  },
+  {
+    name: 'role-create', description: 'إنشاء رتبة بلا صلاحيات إدارية',
+    default_member_permissions: '268435456',
+    options: [{ type: 3, name: 'name', description: 'اسم الرتبة', required: true, min_length: 2, max_length: 100 }]
+  },
   { name: 'help', description: 'عرض أوامر بوت AQAR وطريقة استخدامها' },
   {
     name: 'announce', description: 'نشر إعلان في القناة الحالية',
