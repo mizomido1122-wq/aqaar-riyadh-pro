@@ -29,6 +29,7 @@ const commands = [
     name: 'member-info', description: 'عرض معلومات عضو ورتبه',
     options: [{ type: 6, name: 'user', description: 'العضو المطلوب', required: true }]
   },
+  { name: 'help', description: 'عرض أوامر بوت AQAR وطريقة استخدامها' },
   {
     name: 'announce', description: 'نشر إعلان في القناة الحالية',
     default_member_permissions: '32',
