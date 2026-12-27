@@ -140,6 +140,13 @@ const commands = [
     ]
   },
   {
+    name: 'warnings', description: 'عرض سجل تحذيرات عضو محفوظ في النظام',
+    default_member_permissions: '1099511627776',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true }
+    ]
+  },
+  {
     name: 'role-add', description: 'إضافة رتبة موجودة إلى عضو',
     default_member_permissions: '268435456',
     options: [
