@@ -494,13 +494,17 @@ async function unbanMember(guildId, userId, reason, token, interaction) {
 async function changeMemberRole(guildId, userId, roleId, token, interaction, add) {
   requireActor(interaction, PERM.MANAGE_ROLES, 'تحتاج صلاحية Manage Roles لإدارة رتب الأعضاء.');
   requireBot(interaction, PERM.MANAGE_ROLES, 'البوت يحتاج صلاحية Manage Roles لإدارة الرتب.');
-  if (!/^\d{17,20}$/.test(String(userId || '')) || !/^\d{17,20}$/.test(String(roleId || ''))) {
-    throw new Error('اختر عضواً ورتبة صحيحين.');
-  }
+  const rawUser = String(userId || '').trim();
+  const userMatch = rawUser.match(/^(?:<@!?(\d{17,20})>|(\d{17,20}))$/);
+  const cleanUserId = userMatch ? (userMatch[1] || userMatch[2]) : '';
+  const rawRole = String(roleId || '').trim();
+  const roleMention = rawRole.match(/^<@&(\d{17,20})>$/);
+  const roleReference = roleMention ? roleMention[1] : rawRole;
+  if (!cleanUserId || !roleReference) throw new Error('حدد العضو بمنشن أو ID، وحدد الرتبة باسمها أو ID.');
   const roles = await discordApi('/guilds/' + guildId + '/roles', token);
-  const role = roles.find(item => item.id === roleId);
+  const role = roles.find(item => item.id === roleReference || item.name.toLocaleLowerCase() === roleReference.toLocaleLowerCase());
   if (!role || role.id === guildId || role.managed) throw new Error('الرتبة غير موجودة أو يديرها تكامل آخر.');
-  await discordApi('/guilds/' + guildId + '/members/' + userId + '/roles/' + roleId, token, {
+  await discordApi('/guilds/' + guildId + '/members/' + cleanUserId + '/roles/' + role.id, token, {
     method: add ? 'PUT' : 'DELETE'
   });
   return add
@@ -1230,9 +1234,9 @@ async function askAI(question, context) {
           type: 'object',
           properties: {
             user_id: { type: 'string', description: 'معرّف عضو Discord' },
-            role_id: { type: 'string', description: 'معرّف الرتبة في السيرفر' }
+            role_name_or_id: { type: 'string', description: 'اسم الرتبة أو معرّفها' }
           },
-          required: ['user_id', 'role_id'],
+          required: ['user_id', 'role_name_or_id'],
           additionalProperties: false
         }
       }
@@ -1348,7 +1352,7 @@ async function askAI(question, context) {
     case 'create_questionnaire':
       return createQuestionnaire(guildId, channelId, String(args.title || ''), String(args.questions || ''), interaction);
     case 'add_role_to_member':
-      return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_id || ''), token, interaction, true);
+      return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_name_or_id || ''), token, interaction, true);
     case 'remove_role_from_member':
       return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_id || ''), token, interaction, false);
     case 'change_member_nickname':
