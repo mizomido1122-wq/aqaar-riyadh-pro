@@ -50,7 +50,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -1731,6 +1731,7 @@ async function runLocalCommand(interaction, commandName) {
         '/nickname user nickname تغيير لقب عضو أو إعادة اسمه الأصلي (Manage Nicknames)',
         '/server-rename name تغيير اسم السيرفر (Manage Server)',
         '/ask question اسأل المساعد أو اطلب منه تنفيذ إجراء مدعوم داخل السيرفر',
+        '/admin task مدير السيرفر الذكي لتنفيذ مهام الإدارة المدعومة بالعربية',
         '/questionnaire title questions إنشاء استبيان تفاعلي مثل شاشة الصورة',
         '/questionnaire-create title questions الاسم القديم للاستبيان',
         '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
@@ -1766,6 +1767,8 @@ async function runLocalCommand(interaction, commandName) {
       return createSafeRole(guildId, String(option(interaction, 'name', '')), token, interaction);
     case 'ask':
       return askAI(String(option(interaction, 'question', '')), { guildId, channelId, token, interaction });
+    case 'admin':
+      return askAI(String(option(interaction, 'task', '')), { guildId, channelId, token, interaction });
     case 'questionnaire':
     case 'questionnaire-create':
       return createQuestionnaire(
