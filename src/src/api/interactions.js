@@ -466,6 +466,232 @@ async function kickMember(guildId, userId, reason, token, interaction) {
 }
 
 
+async function createTextChannel(guildId, name, topic, token, interaction) {
+  requireActor(interaction, PERM.MANAGE_CHANNELS, 'تحتاج صلاحية Manage Channels لإنشاء قناة.');
+  requireBot(interaction, PERM.MANAGE_CHANNELS, 'البوت يحتاج صلاحية Manage Channels لإنشاء قناة.');
+  const cleanName = String(name || '').trim().replace(/\\s+/g, '-').slice(0, 90);
+  if (cleanName.length < 2) throw new Error('اكتب اسم قناة من حرفين على الأقل.');
+  const cleanTopic = String(topic || '').trim().slice(0, 1024);
+  const channel = await discordApi('/guilds/' + guildId + '/channels', token, {
+    method: 'POST',
+    body: { name: cleanName, type: 0, ...(cleanTopic ? { topic: cleanTopic } : {}) }
+  });
+  return 'تم إنشاء القناة <#' + channel.id + '> بنجاح.';
+}
+
+async function createSafeRole(guildId, name, token, interaction) {
+  requireActor(interaction, PERM.MANAGE_ROLES, 'تحتاج صلاحية Manage Roles لإنشاء رتبة.');
+  requireBot(interaction, PERM.MANAGE_ROLES, 'البوت يحتاج صلاحية Manage Roles لإنشاء رتبة.');
+  const cleanName = String(name || '').trim().slice(0, 100);
+  if (cleanName.length < 2) throw new Error('اكتب اسم رتبة من حرفين على الأقل.');
+  const role = await discordApi('/guilds/' + guildId + '/roles', token, {
+    method: 'POST',
+    body: { name: cleanName, permissions: '0', mentionable: false, hoist: false }
+  });
+  return 'تم إنشاء الرتبة **' + role.name + '** بدون صلاحيات إدارية.';
+}
+
+async function askAI(question, context) {
+  const key = String(process.env.OPENAI_API_KEY || '').trim();
+  if (!key) throw new Error('مفتاح OpenAI غير مضبوط في Vercel.');
+  const prompt = String(question || '').trim();
+  if (prompt.length < 2 || prompt.length > 1500) throw new Error('اكتب طلباً من 2 إلى 1500 حرف.');
+
+  const tools = [
+    {
+      type: 'function',
+      function: {
+        name: 'get_server_info',
+        description: 'عرض معلومات وإحصائيات السيرفر الحالي.',
+        parameters: { type: 'object', properties: {}, additionalProperties: false }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_text_channel',
+        description: 'إنشاء قناة نصية جديدة في السيرفر الحالي.',
+        parameters: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'اسم القناة' },
+            topic: { type: 'string', description: 'وصف القناة، اختياري' }
+          },
+          required: ['name'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_role',
+        description: 'إنشاء رتبة جديدة بلا صلاحيات إدارية.',
+        parameters: {
+          type: 'object',
+          properties: { name: { type: 'string', description: 'اسم الرتبة' } },
+          required: ['name'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_server_template',
+        description: 'إنشاء قالب قنوات ورتب جاهز. لا يحذف أي محتوى. يتطلب أن يكون المستخدم مالك السيرفر.',
+        parameters: {
+          type: 'object',
+          properties: {
+            template: { type: 'string', enum: ['gaming', 'roblox', 'minecraft', 'community', 'store'] }
+          },
+          required: ['template'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'post_announcement',
+        description: 'نشر إعلان يكتبه المستخدم في القناة الحالية.',
+        parameters: {
+          type: 'object',
+          properties: { message: { type: 'string', description: 'نص الإعلان' } },
+          required: ['message'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_poll',
+        description: 'نشر تصويت بخيارين في القناة الحالية.',
+        parameters: {
+          type: 'object',
+          properties: {
+            question: { type: 'string' },
+            option_a: { type: 'string' },
+            option_b: { type: 'string' }
+          },
+          required: ['question', 'option_a', 'option_b'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'set_channel_lock',
+        description: 'قفل القناة النصية الحالية أو فتحها للأعضاء.',
+        parameters: {
+          type: 'object',
+          properties: { locked: { type: 'boolean', description: 'true للقفل وfalse للفتح' } },
+          required: ['locked'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'set_slowmode',
+        description: 'ضبط الوضع البطيء للقناة الحالية بالثواني. استخدم 0 لإيقافه.',
+        parameters: {
+          type: 'object',
+          properties: { seconds: { type: 'integer', minimum: 0, maximum: 21600 } },
+          required: ['seconds'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'create_questionnaire',
+        description: 'إنشاء استبيان تفاعلي متعدد الأسئلة يظهر سؤالاً تلو الآخر مع أزرار اختيار. يتطلب صلاحية إدارة السيرفر.',
+        parameters: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: 'عنوان الاستبيان' },
+            questions: { type: 'string', description: 'كل سؤال في سطر أو افصل الأسئلة بـ ;;. الصيغة: السؤال | خيار :: وصف | خيار 2' }
+          },
+          required: ['title', 'questions'],
+          additionalProperties: false
+        }
+      }
+    }
+  ];
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8500);
+  let message;
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          {
+            role: 'system',
+            content: 'أنت مساعد إدارة سيرفر Discord. افهم طلب المستخدم بلغته. إذا طلب إجراءً واضحاً داخل السيرفر فاستخدم أداة مناسبة واحدة فقط لتنفيذه فعلياً. لا تقل إنك نفذت شيئاً قبل أن تنجح الأداة. لا تنفذ الحذف أو الطرد أو المهلة أو أي إجراء تدميري من هذا المساعد؛ وجّه المستخدم إلى الأمر الصريح المخصص لذلك. إذا كان الطلب سؤالاً عادياً فأجب عنه دون أداة. لا تخترع بيانات أو نتائج. أجب بالعربية عند استخدام العربية.'
+          },
+          { role: 'user', content: prompt }
+        ],
+        tools,
+        tool_choice: 'auto',
+        max_tokens: 700,
+        temperature: 0.2
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || 'خدمة الذكاء الاصطناعي غير متاحة حالياً.');
+    message = data.choices?.[0]?.message || {};
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('تأخر رد المساعد الذكي. حاول مرة ثانية بعد قليل.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const toolCall = Array.isArray(message.tool_calls) ? message.tool_calls[0] : null;
+  if (!toolCall) return String(message.content || 'لم يصل رد من المساعد الذكي.').slice(0, 1850);
+
+  let args;
+  try { args = JSON.parse(toolCall.function?.arguments || '{}'); }
+  catch { throw new Error('تعذر فهم تفاصيل الطلب. أعد كتابته بطريقة أوضح.'); }
+
+  const { guildId, channelId, token, interaction } = context;
+  switch (toolCall.function?.name) {
+    case 'get_server_info':
+      return serverInfo(guildId, token);
+    case 'create_text_channel':
+      return createTextChannel(guildId, args.name, args.topic, token, interaction);
+    case 'create_role':
+      return createSafeRole(guildId, args.name, token, interaction);
+    case 'create_server_template': {
+      const userId = interaction.member?.user?.id || interaction.user?.id;
+      await assertOwner(guildId, userId, token);
+      return createTemplate(guildId, String(args.template || ''), token, interaction);
+    }
+    case 'post_announcement':
+      return announce(guildId, channelId, String(args.message || ''), token, interaction);
+    case 'create_poll':
+      return createPoll(channelId, args.question, args.option_a, args.option_b, token, interaction);
+    case 'set_channel_lock':
+      return lockChannel(channelId, guildId, Boolean(args.locked), token, interaction);
+    case 'set_slowmode':
+      return setSlowmode(channelId, args.seconds, token, interaction);
+    case 'create_questionnaire':
+      return createQuestionnaire(guildId, channelId, String(args.title || ''), String(args.questions || ''), interaction);
+    default:
+      throw new Error('هذا الإجراء غير متاح حالياً. استخدم /help لمعرفة الوظائف المدعومة.');
+  }
+}
+
 async function blobApi() {
   try {
     const api = await import('@vercel/blob');
@@ -814,7 +1040,7 @@ async function runLocalCommand(interaction, commandName) {
         '/channel-lock locked قفل أو فتح القناة (إدارة القنوات والرتب)',
         '/timeout user minutes reason مهلة عضو (Moderate Members)',
         '/kick user reason طرد عضو (Kick Members)',
-        '/ask question سؤال مباشر للذكاء الاصطناعي',
+        '/ask question اسأل المساعد أو اطلب منه تنفيذ إجراء مدعوم داخل السيرفر',
         '/questionnaire title questions إنشاء استبيان تفاعلي مثل شاشة الصورة',
         '/questionnaire-create title questions الاسم القديم للاستبيان',
         '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
@@ -839,7 +1065,7 @@ async function runLocalCommand(interaction, commandName) {
     case 'member-info':
       return memberInfo(guildId, String(option(interaction, 'user', '')), token);
     case 'ask':
-      return askAI(String(option(interaction, 'question', '')));
+      return askAI(String(option(interaction, 'question', '')), { guildId, channelId, token, interaction });
     case 'questionnaire':
     case 'questionnaire-create':
       return createQuestionnaire(

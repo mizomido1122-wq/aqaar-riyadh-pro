@@ -77,7 +77,7 @@ const commands = [
   },
   {
     name: 'ask',
-    description: 'اسأل المساعد الذكي داخل Discord',
+    description: 'اسأل المساعد الذكي أو اطلب تنفيذ إجراء داخل السيرفر',
     options: [{ type: 3, name: 'question', description: 'اكتب سؤالك', required: true, max_length: 1500 }]
   },
   {
