@@ -1782,17 +1782,25 @@ async function postDoStarterMessage(channelId, title, purpose, starter, token) {
   const description = [String(purpose || '').trim(), String(starter || '').trim()]
     .filter(Boolean).join('\n\n').slice(0, 3900) ||
     'هذا الروم مخصص لمشاركة المحتوى المناسب لهذا القسم. ابدأ رسالتك هنا والتزم بقوانين السيرفر واحترام الأعضاء.';
-  const msg = await discordApi('/channels/' + channelId + '/messages', token, {
-    method: 'POST',
-    body: {
-      embeds: [{
-        title: String(title || 'دليل الروم').slice(0, 250),
-        description, color: 0x5865F2,
-        footer: { text: 'AQAR • نظام تنظيم السيرفر' }
-      }],
-      allowed_mentions: { parse: [] }
-    }
-  });
+  let msg;
+  try {
+    msg = await discordApi('/channels/' + channelId + '/messages', token, {
+      method: 'POST',
+      body: {
+        embeds: [{
+          title: String(title || 'دليل الروم').slice(0, 250),
+          description, color: 0x5865F2,
+          footer: { text: 'AQAR • نظام تنظيم السيرفر' }
+        }],
+        allowed_mentions: { parse: [] }
+      }
+    });
+  } catch {
+    msg = await discordApi('/channels/' + channelId + '/messages', token, {
+      method: 'POST',
+      body: { content: '**' + String(title || 'دليل الروم').slice(0, 180) + '**\\n' + description.slice(0, 1800), allowed_mentions: { parse: [] } }
+    });
+  }
   try { await discordApi('/channels/' + channelId + '/pins/' + msg.id, token, { method: 'PUT' }); }
   catch (error) { console.warn('AQAR starter post could not be pinned:', error?.message || error); }
   return true;
@@ -1907,7 +1915,7 @@ async function requestDoPlan(prompt, guild, channels, roles, key) {
   const system = [
     'أنت مخطط إداري لسيرفر Discord. أعد JSON فقط.',
     'نفذ الطلب داخل السيرفر الحالي، ولا تدّع إنشاء خادم Discord جديد.',
-    'الهيكل: {"summary":"...","server_name":null,"server_description":null,"icon_prompt":null,"actions":[...]}',
+    'الهيكل: {"summary":"...","server_name":null,"server_description":null,"welcome_channel_name":null,"icon_prompt":null,"actions":[...]}',
     'الإجراءات: create_role {type,name,color,profile}; create_category {type,name,visibility,staff_role_name}; create_channel {type,name,channel_type,category_name,topic,purpose,title,starter_message}; send_message {type,channel_name,title,content}; create_ticket_panel {type,channel_name,title,description,category_name,support_role_name,logs_channel_name}.',
     'channel_type: text أو voice أو announcement. profile: member أو vip أو support أو moderator.',
     'لا تستخدم إجراء غير مدرج. لا تحذف شيئاً ولا تحظر أو تطرد أو تمنح Administrator.',
@@ -1916,7 +1924,7 @@ async function requestDoPlan(prompt, guild, channels, roles, key) {
     'كل غرفة صوتية تنشأ معها تلقائياً غرفة دردشة نصية مرافقه برسالة افتتاحية.',
     'يمكن جعل قسم الإدارة visibility=staff واربطه برتبة أنشأتها بنفس الخطة.',
     'إذا احتاج السيرفر دعماً، أنشئ قناة تذاكر وأضف create_ticket_panel لتعمل التذاكر فعلياً.',
-    'في طلب بناء سيرفر أنشئ icon_prompt لصورة مربعة احترافية بلا نصوص صغيرة أو شعارات معروفة.',
+    'في طلب بناء سيرفر أنشئ icon_prompt لصورة مربعة احترافية بلا نصوص صغيرة أو شعارات معروفة، وحدد welcome_channel_name باسم قناة الترحيب إذا أنشأتها.',
     'لا تغيّر server_name إلا إذا طلب المستخدم ذلك. اترك server_name وserver_description null بخلاف ذلك.',
     'لا تتجاوز 40 إجراء ولا تنشئ قنوات مكررة.'
   ].join('\n');
@@ -1973,7 +1981,12 @@ async function doManager(prompt, context) {
   if (!botUser?.id) throw new Error('تعذر تحديد هوية البوت.');
   const plan = await requestDoPlan(task, guild, channels, roles, key);
   const maps = { categories: new Map(), channels: new Map(), roles: new Map() };
-  const counts = { categories: 0, channels: 0, roles: 0, posts: 0, tickets: 0, icons: 0, reused: 0 };
+  for (const role of roles) maps.roles.set(doNormalizeName(role.name), role);
+  for (const channel of channels) {
+    if (channel.type === 4) maps.categories.set(doNormalizeName(channel.name), channel);
+    else if ([0, 5, 2].includes(channel.type)) maps.channels.set(doNormalizeName(channel.name), channel);
+  }
+  const counts = { categories: 0, channels: 0, roles: 0, posts: 0, tickets: 0, icons: 0, reused: 0, welcome: 0 };
   const problems = [];
   for (const a of plan.actions.filter(x => x?.type === 'create_role')) {
     try {
@@ -2042,6 +2055,19 @@ async function doManager(prompt, context) {
       });
     } catch (e) { problems.push('وصف السيرفر: ' + String(e.message || e).slice(0, 130)); }
   }
+  if (plan.welcome_channel_name) {
+    try {
+      const welcome = maps.channels.get(doNormalizeName(plan.welcome_channel_name)) ||
+        channels.find(c => [0, 5].includes(c.type) && doNormalizeName(c.name) === doNormalizeName(plan.welcome_channel_name));
+      if (!welcome || ![0, 5].includes(welcome.type)) throw new Error('قناة الترحيب غير موجودة أو ليست نصية.');
+      requireActor(interaction, PERM.MANAGE_GUILD, 'ربط قناة الترحيب يحتاج Manage Server.');
+      requireBot(interaction, PERM.MANAGE_GUILD, 'البوت يحتاج Manage Server لربط قناة الترحيب.');
+      await discordApi('/guilds/' + guildId, token, {
+        method: 'PATCH', body: { system_channel_id: welcome.id, system_channel_flags: 0 }
+      });
+      counts.welcome++;
+    } catch (e) { problems.push('قناة الترحيب: ' + String(e.message || e).slice(0, 130)); }
+  }
   if (plan.icon_prompt) {
     try { await generateAndSetDoIcon(guildId, plan.icon_prompt, token, interaction); counts.icons++; }
     catch (e) { problems.push('صورة السيرفر: ' + String(e.message || e).slice(0, 190)); }
@@ -2051,7 +2077,7 @@ async function doManager(prompt, context) {
     String(plan.summary || '').slice(0, 280),
     'الأقسام: ' + counts.categories + ' | القنوات الجديدة: ' + counts.channels +
       ' | الرتب: ' + counts.roles + ' | الرسائل التعريفية: ' + counts.posts +
-      ' | لوحات التذاكر: ' + counts.tickets + ' | الصور: ' + counts.icons,
+      ' | لوحات التذاكر: ' + counts.tickets + ' | الترحيب: ' + counts.welcome + ' | الصور: ' + counts.icons,
     counts.reused ? 'قنوات موجودة أُعيد استخدامها: ' + counts.reused : '',
     problems.length ? 'ملاحظات:\n' + problems.slice(0, 6).join('\n') : 'اكتملت الإجراءات التي أنتجتها الخطة.'
   ].filter(Boolean).join('\n\n').slice(0, 1850);
