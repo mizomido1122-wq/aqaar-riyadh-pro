@@ -988,39 +988,6 @@ async function questionnaireResults(guildId, surveyId, interaction) {
   return output.length > 1850 ? output.slice(0, 1845) + '\n…' : output;
 }
 
-async function askAI(question) {
-  const key = String(process.env.OPENAI_API_KEY || '').trim();
-  if (!key) throw new Error('مفتاح OpenAI غير مضبوط في Vercel.');
-  const prompt = String(question || '').trim();
-  if (prompt.length < 2 || prompt.length > 1500) throw new Error('اكتب سؤالاً من 2 إلى 1500 حرف.');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8500);
-  try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: 'أنت مساعد عربي داخل بوت Discord. أجب بشكل واضح ومختصر وآمن، واستخدم لغة المستخدم.' },
-          { role: 'user', content: prompt }
-        ],
-        max_tokens: 700,
-        temperature: 0.5
-      })
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error?.message || 'خدمة الذكاء الاصطناعي غير متاحة حالياً.');
-    return String(data.choices?.[0]?.message?.content || 'لم يصل رد من الذكاء الاصطناعي.').slice(0, 1850);
-  } catch (error) {
-    if (controller.signal.aborted) throw new Error('تأخر رد الذكاء الاصطناعي. حاول مرة ثانية بعد قليل.');
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function runLocalCommand(interaction, commandName) {
   const token = botToken();
   const guildId = guildIdOf(interaction);
