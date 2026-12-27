@@ -52,7 +52,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'do', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'do', 'do-help', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -2173,6 +2173,7 @@ async function runLocalCommand(interaction, commandName) {
         '/server-rename name تغيير اسم السيرفر (Manage Server)',
         '/ask question اسأل المساعد أو اطلب منه تنفيذ إجراء مدعوم داخل السيرفر',
         '/do task اكتب طلبك بالعربية: أنشئ سيرفراً منظماً، قنوات مليئة برسائل، رتباً، تذاكر وصورة.',
+        '/do-help شرح أمر /do وأنواع الرومات وأمثلة جاهزة',
         '/admin task اسم المساعد الإداري القديم',
         '/questionnaire title questions إنشاء استبيان تفاعلي مثل شاشة الصورة',
         '/questionnaire-create title questions الاسم القديم للاستبيان',
@@ -2213,6 +2214,42 @@ async function runLocalCommand(interaction, commandName) {
       return askAI(String(option(interaction, 'task', '')), { guildId, channelId, token, interaction });
     case 'do':
       return doManager(String(option(interaction, 'task', '')), { guildId, channelId, token, interaction });
+    case 'do-help':
+      return [
+        '**دليل مدير السيرفر /do**',
+        'اكتب /do task ثم صف السيرفر أو التغيير المطلوب بالعربية. مثال: سوّ لي سيرفر ألعاب احترافي فيه أقسام وقوانين وترحيب وتذاكر وصورة.',
+        '',
+        '**وش يقدر يسوي؟**',
+        '• يبني 3 إلى 6 أقسام ويخطط 8 إلى 22 قناة نصية حسب طلبك.',
+        '• ينشئ رتب عضو وVIP ودعم ومشرف بصلاحيات محددة وآمنة.',
+        '• يملأ كل روم نصي بوصف ورسالة افتتاحية مفيدة ويثبتها إذا سمحت الصلاحيات.',
+        '• ينشئ منتديات بمنشور افتتاحي، وغرف صوتية أو Stage مع دردشة نصية مرتبطة.',
+        '• ينشئ قنوات إعلانات، ولوحة تذاكر حقيقية عند طلب الدعم.',
+        '• يضبط قناة الترحيب الرسمية في Discord، ويولد صورة للسيرفر عند طلب بناء سيرفر كامل.',
+        '',
+        '**أنواع الرومات**',
+        'text: دردشة أو قوانين أو اقتراحات أو إعلانات نصية.',
+        'voice: صوت، وينشئ معها روم دردشة نصي.',
+        'stage: فعالية صوتية، وينشئ معها روم دردشة نصي.',
+        'announcement: قناة إعلانات، وإذا رفضها Discord يحاول إنشاء روم نصي.',
+        'forum: منتدى بمنشور بداية. يحتاج تفعيل Community، وإلا ينشئ روم نصي بديل.',
+        '',
+        '**أمثلة جاهزة**',
+        '1) سوّ لي سيرفر روبلوكس فيه أقسام للألعاب والتحديثات والاقتراحات والبحث عن فريق، ورتب VIP ودعم، وروم صوتي لكل فريق وصورة مناسبة.',
+        '2) ابنِ سيرفر متجر: منتجات، طلبات، تقييمات، أسئلة، تذاكر خاصة، سجل إداري وقوانين.',
+        '3) سوّ مجتمع ماينكرافت فيه قوانين، إعلانات، أخبار، صور بناء، تبادل موارد، بلاغات، فعاليات وغرف صوت.',
+        '4) أضف منتدى اقتراحات ومنتدى فعاليات إلى السيرفر الحالي، ولا تغيّر القنوات الموجودة.',
+        '5) أنشئ قسم إدارة خاصاً بفريق الدعم مع رتبته وقنوات السجلات.',
+        '',
+        '**حدود وحماية**',
+        '• /do يعمل داخل السيرفر الذي كتبت فيه الأمر، ولا يستطيع بوت Discord إنشاء سيرفر جديد من الصفر.',
+        '• يعيد استخدام القنوات المتطابقة ولا يحذف أي قناة أو رسالة أو رتبة.',
+        '• لا يمنح Administrator ولا ينفذ الحظر أو الطرد أو المسح الجماعي.',
+        '• يحتاج المستخدم Manage Channels وManage Roles وManage Server حسب الإجراء، ويحتاج البوت صلاحياتها أيضاً.',
+        '• إنشاء صورة السيرفر يحتاج صلاحية Manage Server ومفتاح OpenAI API مفعّل لتوليد الصور.',
+        '• تنفيذ الخطة محدود بـ40 إجراء في الطلب الواحد. Media غير مدعوم لأنه ما زال تجريبياً في Discord.'
+      ].join('\n');
+
     case 'questionnaire':
     case 'questionnaire-create':
       return createQuestionnaire(
