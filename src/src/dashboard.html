@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b18"><meta property="og:title" content="AQAR STUDIO • Discord Control Center"><meta property="og:image" content="/site-logo.webp"><link rel="icon" type="image/webp" href="/site-logo.webp">
+<title>AQAR • مركز إدارة Discord</title>
+<style>
+:root{color-scheme:dark;--bg:#080914;--panel:#111426;--panel2:#171c31;--line:#29324b;--purple:#9a75ff;--cyan:#62d6f4;--gold:#e9c77b;--text:#f5f6ff;--muted:#a6b0c8;--green:#5fe0b1;--red:#ff8294}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#30205b 0%,transparent 34%),radial-gradient(ellipse at 10% 50%,#102b47 0%,transparent 30%),var(--bg);color:var(--text);font:15px/1.75 Tahoma,Arial,sans-serif;min-height:100vh}
+button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid transparent;border-radius:12px;padding:11px 16px;color:#0a0b17;font-weight:800;background:linear-gradient(120deg,#c6a7ff,#7e91ff);box-shadow:0 7px 22px #7e70ff22;transition:.2s}button:hover{transform:translateY(-2px);filter:brightness(1.08)}button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button.secondary{background:#242a42;color:#e8eaff;border-color:#3b4567;box-shadow:none}button.danger{background:#4b2334;color:#ffdce3;border-color:#74334b;box-shadow:none}
+input,textarea,select{width:100%;background:#0b1020;color:var(--text);border:1px solid #35405e;border-radius:11px;padding:12px 13px;outline:none;transition:.2s}input:focus,textarea:focus,select:focus{border-color:#a88aff;box-shadow:0 0 0 3px #9874ff20}textarea{min-height:100px;resize:vertical}input[type=file]{font-size:12px}input[type=checkbox]{width:auto;accent-color:#a98aff}
+a{color:inherit;text-decoration:none}.hidden{display:none!important}.muted{color:var(--muted)}.small{font-size:12px;color:var(--muted)}.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #534678;border-radius:40px;padding:4px 11px;color:#e1d5ff;font-size:11px;letter-spacing:.5px;background:#261b3d66}
+#login{max-width:460px;margin:12vh auto;padding:28px;background:linear-gradient(145deg,#1a1d35dd,#101425ee);border:1px solid #465073;border-radius:24px;box-shadow:0 30px 90px #0008}
+#login h1{font-size:27px;margin:6px 0}#login .brand{font-size:12px;letter-spacing:2px;color:var(--gold);font-weight:900}
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;max-width:1480px;margin:0 auto;padding:22px;align-items:start}
+.sidebar{position:sticky;top:18px;background:#101528e8;border:1px solid var(--line);border-radius:22px;padding:18px;backdrop-filter:blur(18px);box-shadow:0 18px 55px #0004}
+.brandbox{display:flex;align-items:center;gap:12px;padding:8px 4px 18px;border-bottom:1px solid var(--line);margin-bottom:15px}
+.brandmark{width:52px;height:52px;flex:0 0 52px;border-radius:16px;overflow:hidden;display:grid;place-items:center;background:#100d20;box-shadow:0 7px 25px #9776ff66;border:1px solid #7c65cf66}.brandmark img{width:100%;height:100%;object-fit:cover;display:block}
+.brandtitle{font-weight:900;font-size:16px}.brandtitle small{display:block;font-size:10px;color:var(--gold);letter-spacing:1.5px}
+.navtitle{font-size:10px;letter-spacing:1.4px;color:#727e9b;padding:15px 9px 7px;font-weight:900}
+.nav{display:flex;flex-direction:column;gap:5px}.nav a{padding:10px 11px;border-radius:11px;color:#bec6dc;display:flex;align-items:center;gap:11px;transition:.2s}.nav a:hover,.nav a.active{background:linear-gradient(90deg,#8e70ff28,#5aa8ff12);color:#fff;border:1px solid #6d64a444}
+.nav .ico{width:20px;text-align:center;font-size:16px}.sidefoot{border-top:1px solid var(--line);margin-top:18px;padding:14px 5px 3px}
+.workspace{min-width:0}.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+.topbar h1{font-size:23px;margin:0}.topbar .sub{color:var(--muted);font-size:12px}.top-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.hero{position:relative;overflow:hidden;border-radius:24px;padding:28px;border:1px solid #514878;background:linear-gradient(120deg,#31205d 0%,#1a244b 54%,#122b43 100%);box-shadow:0 25px 70px #0005}
+.hero:before{content:"";position:absolute;width:350px;height:350px;border-radius:50%;background:#9c7aff1c;filter:blur(8px);top:-200px;left:-80px}.hero>*{position:relative}
+.hero h2{font-size:31px;line-height:1.3;margin:9px 0}.hero p{max-width:690px;color:#d2d7ef;margin:8px 0 18px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}.stat{border:1px solid #ffffff1b;background:#09102055;padding:14px;border-radius:15px}.stat b{display:block;font-size:22px}.stat span{font-size:11px;color:#bec8e2}
+.panel{background:linear-gradient(145deg,#151a2d,#0f1424);border:1px solid var(--line);border-radius:19px;padding:20px;margin-top:18px;box-shadow:0 15px 42px #0002;scroll-margin-top:18px}
+.panel h2{font-size:19px;margin:0 0 13px}.panelhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;min-width:0}.field label{font-size:12px;color:#c8d0e6;font-weight:700}
+.actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.status{margin:14px 0;padding:11px 14px;border:1px solid #47506d;background:#151c31;border-radius:12px;display:none}.status.show{display:block}.status.ok{color:#a8f7d7;border-color:#286f60;background:#0c2a29}.status.error{color:#ffc0cb;border-color:#873c53;background:#341923}
+.serverbar{display:flex;gap:12px;align-items:center;background:#0a1020;border:1px solid #35405e;border-radius:15px;padding:12px;margin-top:17px}.server-avatar{width:44px;height:44px;border-radius:14px;background:linear-gradient(140deg,#a77eff,#5a9dff);display:grid;place-items:center;font-weight:900;overflow:hidden;flex:none}.server-avatar img{width:100%;height:100%;object-fit:cover}.serverselect{flex:1;min-width:140px}.serverselect label{font-size:11px;color:var(--muted)}
+.ai-head{display:flex;justify-content:space-between;align-items:flex-start;gap:15px}.ai-card,.systemcard{background:#0b1020;border:1px solid #303b58;border-radius:15px;padding:16px;min-width:0}.ai-card h3,.systemcard h3{font-size:15px;margin:0 0 9px}.ai-frame{width:100%;min-height:210px;background:#080d19;border:1px dashed #59628a;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;margin:10px 0 12px}.ai-preview{display:block;width:100%;max-width:340px;aspect-ratio:1/1;object-fit:cover}.ai-preview.wide{max-width:100%;aspect-ratio:16/9}.ai-empty{padding:28px;text-align:center;color:var(--muted);font-size:12px}
+.systemcard .sysico{font-size:23px;margin-bottom:6px}.systemcard p{font-size:12px;color:var(--muted);min-height:39px}.items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}.items li{background:#0b1020;border:1px solid #2e3955;padding:9px 11px;border-radius:10px;overflow-wrap:anywhere;font-size:12px}
+.divider{height:1px;background:var(--line);margin:17px 0}.sectionnote{font-size:11px;color:#9ba8c4;margin-top:7px}
+@media(max-width:980px){.shell{grid-template-columns:1fr}.sidebar{position:relative;top:auto}.nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.navtitle{padding:9px}.sidefoot{display:none}}
+@media(max-width:650px){.shell{padding:12px;gap:12px}.grid,.grid3,.stats,.items{grid-template-columns:1fr}.hero{padding:21px}.hero h2{font-size:24px}.topbar{align-items:flex-start;flex-direction:column}.nav{grid-template-columns:repeat(2,minmax(0,1fr))}.serverbar{align-items:flex-start;flex-wrap:wrap}.serverselect{flex-basis:100%}.ai-head{flex-direction:column}}
+
+/* AQAR STUDIO · visual refresh */
+:root{
+ color-scheme:dark;
+ --bg:#080c16;--panel:#111827;--panel2:#172235;--line:#29364c;
+ --purple:#a78bfa;--cyan:#67e8d2;--gold:#d9bd86;--text:#edf3ff;
+ --muted:#9ba9bf;--green:#61dbb7;--red:#ff8294;
+}
+html{scroll-padding-top:24px}
+body{
+ background:
+  radial-gradient(ellipse at 84% 5%,rgba(100,78,190,.20),transparent 31%),
+  radial-gradient(ellipse at 4% 62%,rgba(22,126,145,.12),transparent 33%),
+  #080c16;
+ color:var(--text);
+ font-family:"Segoe UI",Tahoma,Arial,sans-serif;
+}
+body:before{
+ content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opacity:.17;
+ background-image:linear-gradient(rgba(168,190,220,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(168,190,220,.045) 1px,transparent 1px);
+ background-size:46px 46px;
+ mask-image:linear-gradient(to bottom,black,transparent 85%);
+}
+::selection{background:#8b78ff55;color:#fff}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#34425b;border:2px solid #0a1020;border-radius:20px}
+.shell{
+ max-width:1580px;grid-template-columns:258px minmax(0,1fr);
+ gap:26px;padding:26px;
+}
+.sidebar{
+ top:16px;height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column;
+ padding:20px 17px;border-radius:23px;
+ background:rgba(13,20,34,.90);border:1px solid rgba(127,151,186,.18);
+ box-shadow:0 22px 70px rgba(0,0,0,.32);backdrop-filter:blur(22px);
+}
+.brandbox{padding:5px 4px 20px;margin-bottom:12px;border-color:rgba(127,151,186,.18)}
+.brandmark{
+ width:46px;height:46px;border-radius:15px;
+ background:linear-gradient(145deg,#c4b5fd,#67e8d2);
+ color:#101827;box-shadow:0 8px 26px rgba(135,117,255,.25);
+}
+.brandtitle{font-size:15px;letter-spacing:.2px}
+.brandtitle small{color:#9b8bfa;font-size:9px;letter-spacing:2px}
+.navtitle{color:#64758e;padding:17px 10px 8px;font-size:9px;letter-spacing:1.8px}
+.nav{gap:4px}
+.nav a{
+ position:relative;padding:10px 12px;border:1px solid transparent;
+ border-radius:12px;color:#aab8ce;font-size:13px;transition:background .18s,border-color .18s,color .18s;
+}
+.nav a:hover,.nav a.active{
+ color:#f5f7ff;border-color:rgba(151,133,255,.18);
+ background:linear-gradient(100deg,rgba(140,119,255,.16),rgba(93,215,205,.055));
+}
+.nav a.active:after{
+ content:"";position:absolute;right:0;top:23%;bottom:23%;width:3px;border-radius:9px;
+ background:linear-gradient(#b9a8ff,#68e3d2);
+}
+.nav .ico{font-size:15px;color:#9c8df4}
+.sidefoot{margin-top:auto;border-color:rgba(127,151,186,.18);padding:16px 4px 2px}
+.sidefoot .pill{background:#172a2d;border-color:#2d5a58;color:#9debd7}
+.workspace{min-width:0}
+.topbar{margin-bottom:22px;padding:4px 2px}
+.topbar h1{font-size:25px;font-weight:800;letter-spacing:-.5px}
+.topbar .sub{margin-top:4px;color:#8393aa;font-size:12px}
+.top-actions .pill{background:#172a2d;border-color:#2a5954;color:#91e6d0}
+.hero{
+ min-height:255px;padding:36px 38px;border-radius:26px;
+ border:1px solid rgba(165,150,255,.25);
+ background:
+  radial-gradient(circle at 12% 80%,rgba(73,208,191,.13),transparent 28%),
+  radial-gradient(circle at 88% 10%,rgba(170,138,255,.27),transparent 36%),
+  linear-gradient(115deg,#171b35 0%,#172239 52%,#102b35 100%);
+ box-shadow:0 25px 80px rgba(0,0,0,.30);
+}
+.hero:before{
+ width:460px;height:460px;top:-290px;left:-90px;
+ background:radial-gradient(circle,rgba(154,131,255,.25),transparent 68%);filter:blur(1px);
+}
+.hero:after{
+ content:"";position:absolute;left:7%;top:50%;width:190px;height:190px;transform:translateY(-50%);
+ border:1px solid rgba(177,194,255,.14);border-radius:50%;
+ box-shadow:0 0 0 22px rgba(177,194,255,.025),0 0 0 48px rgba(177,194,255,.018),inset 0 0 48px rgba(97,222,208,.07);
+ pointer-events:none;
+}
+.hero h2{font-size:clamp(27px,3vw,38px);font-weight:850;letter-spacing:-.8px;max-width:680px}
+.hero p{color:#becbe0;line-height:1.9;max-width:700px}
+.hero .pill{background:rgba(17,37,43,.8);border-color:rgba(107,225,202,.25);color:#9cebd9}
+.hero .actions{margin-top:18px}
+.hero .stats{max-width:650px;margin-top:24px;position:relative;z-index:2}
+.stat{
+ border:1px solid rgba(202,215,245,.12);background:rgba(9,17,29,.42);
+ padding:15px 17px;border-radius:16px;backdrop-filter:blur(8px);
+}
+.stat b{font-size:24px;color:#f5f7ff}
+.stat span{color:#9bacc1;font-size:11px}
+.panel{
+ margin-top:22px;padding:24px;border-radius:22px;
+ border:1px solid rgba(126,151,185,.17);
+ background:linear-gradient(145deg,rgba(20,30,47,.96),rgba(13,21,35,.96));
+ box-shadow:0 16px 50px rgba(0,0,0,.20);
+}
+.panel h2{font-size:19px;font-weight:800;letter-spacing:-.25px}
+.panelhead{margin-bottom:15px}
+.panelhead .pill{background:#172232;border-color:#30445a;color:#a5b8d2}
+.muted{color:#9cabc1}
+.small{color:#899bb4}
+.sectionnote{color:#8092aa;line-height:1.8}
+.grid{gap:16px}
+.grid3{gap:14px}
+.field{gap:8px;margin-bottom:14px}
+.field label{font-size:12px;color:#b9c7dc}
+input,textarea,select{
+ background:#0a1321;color:#edf3ff;border:1px solid #2b3c53;
+ border-radius:13px;padding:12px 14px;
+}
+input:hover,textarea:hover,select:hover{border-color:#526783}
+input:focus,textarea:focus,select:focus{
+ border-color:#9c8afa;box-shadow:0 0 0 3px rgba(156,138,250,.14);
+}
+textarea{min-height:112px;line-height:1.8}
+button{
+ border-radius:13px;padding:11px 17px;
+ color:#101827;font-weight:800;
+ background:linear-gradient(125deg,#c4b5fd,#8c9cff 60%,#85e6d4);
+ box-shadow:0 7px 22px rgba(126,112,255,.16);
+}
+button:hover{filter:brightness(1.05);box-shadow:0 10px 26px rgba(126,112,255,.22)}
+button.secondary{
+ color:#d9e5f7;background:#1a293b;border-color:#344963;box-shadow:none;
+}
+button.secondary:hover{background:#22354b;border-color:#506985}
+button.danger{background:#462737;color:#ffdce5;border-color:#754055;box-shadow:none}
+button:disabled{filter:saturate(.6)}
+.actions{gap:10px}
+.status{border-radius:14px;padding:13px 16px}
+.status.ok{background:#0d2928;border-color:#28665e;color:#a6f0dd}
+.status.error{background:#351d28;border-color:#784258;color:#ffc2cf}
+.serverbar{
+ background:#0b1523;border:1px solid #304259;border-radius:17px;padding:14px;margin-top:20px;
+}
+.server-avatar{border-radius:15px;box-shadow:0 7px 20px rgba(0,0,0,.25)}
+.serverselect label{color:#90a4bd}
+.ai-head{align-items:center;margin-bottom:16px}
+.ai-head h2{font-size:21px}
+.ai-head p{line-height:1.8;max-width:720px}
+.ai-card,.systemcard{
+ background:linear-gradient(150deg,#111d2e,#0b1422);
+ border:1px solid rgba(123,151,187,.2);border-radius:18px;padding:18px;
+ transition:border-color .2s,transform .2s,box-shadow .2s;
+}
+.ai-card:hover,.systemcard:hover{
+ border-color:rgba(155,137,255,.34);transform:translateY(-2px);
+ box-shadow:0 14px 35px rgba(0,0,0,.18);
+}
+.ai-card h3,.systemcard h3{font-size:15px;font-weight:800}
+.ai-frame{
+ min-height:245px;border:1px dashed #3c536c;
+ background:radial-gradient(circle at 50% 45%,rgba(116,139,185,.12),transparent 65%),#091321;
+ border-radius:15px;margin:13px 0 15px;
+}
+.ai-empty{color:#7e91ab}
+.ai-preview{border-radius:11px}
+.ai-preview.wide{width:100%;aspect-ratio:16/9;object-fit:cover}
+.systemcard p{color:#93a6bf;line-height:1.8;min-height:45px}
+.items li{
+ background:#0b1523;border:1px solid #283d54;border-radius:12px;padding:10px 12px;color:#b9cbe0;
+}
+.divider{background:rgba(128,153,184,.16)}
+#login{
+ position:relative;overflow:hidden;max-width:480px;margin:12vh auto;padding:34px;
+ border:1px solid rgba(157,144,255,.25);border-radius:27px;
+ background:linear-gradient(145deg,rgba(23,31,52,.97),rgba(10,18,31,.98));
+ box-shadow:0 30px 100px rgba(0,0,0,.48);
+}
+#login:before{
+ content:"";position:absolute;width:280px;height:280px;left:-120px;top:-145px;border-radius:50%;
+ background:radial-gradient(circle,rgba(155,133,255,.28),transparent 68%);pointer-events:none;
+}
+#login>*{position:relative}
+#login .brand{color:#9ee8dc;font-size:10px;letter-spacing:2.2px}
+#login h1{font-size:28px;line-height:1.5;margin:10px 0}
+#login p{line-height:1.9}
+@media(max-width:980px){
+ .shell{grid-template-columns:1fr;padding:17px;gap:17px}
+ .sidebar{height:auto;position:relative;top:auto}
+ .nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .sidefoot{display:none}
+ .hero:after{left:3%;opacity:.7}
+}
+@media(max-width:650px){
+ .shell{padding:11px;gap:12px}
+ .sidebar{padding:15px;border-radius:18px}
+ .nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nav a{padding:9px;font-size:12px}
+ .topbar{align-items:flex-start;flex-direction:column;gap:12px}
+ .topbar h1{font-size:22px}
+ .hero{padding:24px 20px;min-height:0}
+ .hero h2{font-size:26px;max-width:100%}
+ .hero p{font-size:13px}
+ .hero:after{width:120px;height:120px;left:-26px;top:38%;opacity:.45}
+ .hero .stats{grid-template-columns:1fr;max-width:100%;gap:8px;margin-top:18px}
+ .stat{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .stat b{font-size:20px}
+ .panel{padding:17px;border-radius:17px;margin-top:14px}
+ .grid,.grid3,.items{grid-template-columns:1fr}
+ .ai-head{align-items:flex-start;flex-direction:column}
+ .ai-frame{min-height:200px}
+ #login{margin:8vh 13px;padding:25px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}
+
+
+/* AQAR STUDIO · EPIC COMMAND EDITION */
+:root{
+ --bg:#070a13;--panel:#101827;--panel2:#172438;--line:#2a3a53;
+ --purple:#b49aff;--cyan:#66ead5;--gold:#e6c98b;--text:#f5f7ff;
+ --muted:#9aaac2;--green:#61dfb9;--red:#ff8294;
+}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{
+ font-family:"Segoe UI",Tahoma,Arial,sans-serif;
+ background:
+  radial-gradient(ellipse at 82% 4%,rgba(131,79,255,.22),transparent 28%),
+  radial-gradient(ellipse at 6% 58%,rgba(37,180,174,.10),transparent 30%),
+  radial-gradient(ellipse at 55% 100%,rgba(61,91,160,.11),transparent 35%),
+  #070a13;
+ color:var(--text);
+}
+body:before{
+ content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.12;
+ background-image:linear-gradient(rgba(174,194,226,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(174,194,226,.08) 1px,transparent 1px);
+ background-size:48px 48px;
+ mask-image:linear-gradient(to bottom,#000,transparent 88%);
+}
+::selection{background:#a78bfa66;color:#fff}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:linear-gradient(#8d7aff,#4c9d9d);border:2px solid #080d18;border-radius:20px}
+.shell{max-width:1640px;grid-template-columns:270px minmax(0,1fr);gap:25px;padding:26px}
+.sidebar{
+ top:16px;height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column;
+ padding:21px 18px;border-radius:25px;
+ background:linear-gradient(165deg,rgba(18,27,45,.97),rgba(9,16,29,.97));
+ border:1px solid rgba(159,174,215,.18);
+ box-shadow:0 26px 75px rgba(0,0,0,.4),inset 0 1px rgba(255,255,255,.035);
+ backdrop-filter:blur(24px);
+}
+.brandbox{padding:5px 4px 21px;margin-bottom:13px;border-color:rgba(148,169,207,.16)}
+.brandmark{
+ width:48px;height:48px;border-radius:16px;
+ background:linear-gradient(145deg,#d6c4ff 0%,#9c83ff 45%,#64e3d0 100%);
+ color:#0d1421;box-shadow:0 9px 28px rgba(150,121,255,.35),inset 0 1px rgba(255,255,255,.7);
+}
+.brandtitle{font-size:15px;letter-spacing:.5px}
+.brandtitle small{color:#9e8dff;font-size:9px;letter-spacing:2px}
+.navtitle{color:#647a98;font-size:9px;letter-spacing:2px;padding:18px 10px 8px}
+.nav{gap:5px}
+.nav a{
+ position:relative;padding:10px 12px;border:1px solid transparent;border-radius:13px;
+ color:#aab9cf;font-size:13px;transition:all .2s ease;
+}
+.nav a:hover,.nav a.active{
+ color:#fff;border-color:rgba(164,142,255,.21);
+ background:linear-gradient(100deg,rgba(145,116,255,.2),rgba(85,220,204,.055));
+ box-shadow:inset 0 0 22px rgba(127,106,255,.045);
+}
+.nav a.active:after{
+ content:"";position:absolute;right:0;top:20%;bottom:20%;width:3px;border-radius:10px;
+ background:linear-gradient(#c2aaff,#65e8d4);box-shadow:0 0 12px #9e8bff;
+}
+.nav .ico{color:#ab99ff}
+.sidefoot{margin-top:auto;border-color:rgba(148,169,207,.16);padding:17px 4px 2px}
+.sidefoot .pill{background:#102a2a;border-color:#285b58;color:#9cf0dc}
+.workspace{min-width:0}
+.topbar{padding:4px 2px;margin-bottom:23px}
+.topbar h1{font-size:26px;letter-spacing:-.6px;font-weight:850}
+.topbar .sub{margin-top:4px;color:#8294af;font-size:12px}
+.top-actions .pill{background:rgba(16,48,46,.7);border-color:#28605a;color:#9bf0dc}
+.hero{
+ position:relative;isolation:isolate;overflow:hidden;
+ display:grid;grid-template-columns:minmax(0,1.25fr) minmax(250px,.75fr);
+ gap:14px;align-items:center;min-height:390px;padding:40px 42px;
+ border-radius:29px;border:1px solid rgba(176,153,255,.28);
+ background:
+  radial-gradient(circle at 77% 46%,rgba(121,93,255,.23),transparent 32%),
+  radial-gradient(circle at 17% 88%,rgba(67,211,190,.13),transparent 35%),
+  linear-gradient(115deg,#161c35 0%,#151f35 52%,#102a32 100%);
+ box-shadow:0 28px 90px rgba(0,0,0,.37),inset 0 1px rgba(255,255,255,.07);
+}
+.hero:before{
+ content:"";position:absolute;inset:0;z-index:-1;opacity:.25;
+ background:linear-gradient(115deg,transparent 10%,rgba(255,255,255,.05) 50%,transparent 72%);
+}
+.hero:after{
+ content:"";position:absolute;inset:0;z-index:-1;opacity:.15;pointer-events:none;
+ background-image:radial-gradient(rgba(220,231,255,.7) .7px,transparent .7px);background-size:22px 22px;
+ mask-image:linear-gradient(90deg,transparent 35%,#000 100%);
+}
+.hero-copy{position:relative;z-index:3;min-width:0}
+.hero .pill{background:rgba(11,35,40,.7);border-color:rgba(100,231,209,.3);color:#a4f1df}
+.hero-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#70f4c7;box-shadow:0 0 12px #70f4c7;animation:aqarPulse 1.8s infinite}
+.hero-kicker{margin-top:22px;color:#9d91f4;font-size:10px;font-weight:900;letter-spacing:3px}
+.hero h2{font-size:clamp(32px,3.7vw,49px);line-height:1.22;letter-spacing:-1.2px;font-weight:900;margin:10px 0 13px}
+.hero h2 span{
+ background:linear-gradient(90deg,#d8c7ff,#a49aff 45%,#73e7d5);
+ color:transparent;background-clip:text;-webkit-background-clip:text;
+}
+.hero p{max-width:620px;color:#c2cde1;font-size:14px;line-height:2;margin:0 0 18px}
+.hero .actions{gap:11px;margin-top:18px}
+.hero .actions button{padding:12px 18px}
+.hero .stats{position:relative;z-index:4;max-width:650px;margin-top:25px;gap:10px}
+.hero .stat{
+ border:1px solid rgba(207,218,244,.13);background:rgba(8,17,30,.47);
+ border-radius:16px;padding:13px 15px;backdrop-filter:blur(10px);
+}
+.hero .stat b{font-size:23px;color:#fff}
+.hero .stat span{color:#a7b8cf;font-size:10px}
+.hero-visual{position:relative;min-height:285px;display:grid;place-items:center;isolation:isolate}
+.hero-core{
+ width:156px;height:156px;border-radius:50%;position:relative;display:grid;place-items:center;
+ background:radial-gradient(circle at 34% 28%,#d2c0ff 0%,#9479fb 25%,#324b73 56%,#101a2d 74%);
+ box-shadow:0 0 65px rgba(156,125,255,.45),0 0 110px rgba(75,225,210,.12),inset 0 0 28px rgba(255,255,255,.26);
+ border:1px solid rgba(218,215,255,.4);
+ animation:aqarFloat 5.5s ease-in-out infinite;
+}
+.core-mark{font-size:70px;font-weight:1000;color:#10182a;text-shadow:0 2px 0 rgba(255,255,255,.4)}
+.core-ring{position:absolute;inset:-17px;border:1px solid rgba(178,167,255,.52);border-radius:50%;box-shadow:0 0 30px rgba(152,135,255,.16),inset 0 0 20px rgba(91,231,210,.1)}
+.hero-orbit{position:absolute;border:1px solid rgba(158,180,224,.22);border-radius:50%;transform:rotate(-25deg)}
+.orbit-one{width:255px;height:105px;box-shadow:0 0 25px rgba(115,227,212,.08)}
+.orbit-two{width:290px;height:150px;transform:rotate(55deg);border-color:rgba(155,140,255,.25)}
+.hero-float{
+ position:absolute;display:flex;align-items:center;gap:10px;padding:11px 13px;
+ border:1px solid rgba(178,192,225,.2);border-radius:14px;
+ background:rgba(12,22,37,.86);box-shadow:0 14px 35px rgba(0,0,0,.3);backdrop-filter:blur(14px);
+}
+.hero-float b{display:block;font-size:9px;letter-spacing:1.2px;color:#eaf0ff}
+.hero-float small{display:block;font-size:8px;letter-spacing:.8px;color:#8fa3c0}
+.float-top{top:8%;right:-1%}
+.float-bottom{bottom:5%;left:-1%}
+.float-icon{width:31px;height:31px;display:grid;place-items:center;border-radius:10px;background:linear-gradient(145deg,#a78bfa,#6be6d2);color:#131c2c}
+.float-pulse{width:9px;height:9px;border-radius:50%;background:#67e6bd;box-shadow:0 0 14px #67e6bd}
+.hero-spark{position:absolute;width:5px;height:5px;border-radius:50%;background:#d7c9ff;box-shadow:0 0 14px 4px #9d8bff55}
+.spark-one{top:16%;left:20%}.spark-two{bottom:19%;right:12%;background:#79f1dc}
+.panel{
+ position:relative;margin-top:22px;padding:25px;border-radius:22px;
+ background:linear-gradient(145deg,rgba(18,29,47,.98),rgba(10,19,33,.98));
+ border:1px solid rgba(137,159,195,.2);
+ box-shadow:0 18px 55px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.025);
+ scroll-margin-top:18px;transition:border-color .2s,box-shadow .2s;
+}
+.panel:hover{border-color:rgba(161,140,255,.32);box-shadow:0 20px 65px rgba(0,0,0,.29),0 0 35px rgba(134,111,255,.035)}
+.panel h2{font-size:20px;font-weight:850;letter-spacing:-.35px}
+.panelhead{margin-bottom:16px}
+.panelhead .pill{background:#182337;border-color:#364a66;color:#b1c2dc}
+.grid{gap:16px}.grid3{gap:14px}
+.field{gap:8px;margin-bottom:14px}
+.field label{font-size:12px;color:#c1cde0}
+input,textarea,select{background:#091523;color:#f0f5ff;border:1px solid #30435d;border-radius:13px;padding:13px 14px}
+input:hover,textarea:hover,select:hover{border-color:#5e7294}
+input:focus,textarea:focus,select:focus{border-color:#ad95ff;box-shadow:0 0 0 3px rgba(169,143,255,.14)}
+textarea{min-height:112px;line-height:1.85}
+button{
+ border-radius:13px;padding:11px 17px;color:#101626;font-weight:850;
+ background:linear-gradient(120deg,#d0bdff 0%,#9c8cff 52%,#7bead5 100%);
+ box-shadow:0 8px 24px rgba(131,113,255,.2),inset 0 1px rgba(255,255,255,.65);
+ transition:transform .2s,box-shadow .2s,filter .2s;
+}
+button:hover{transform:translateY(-2px);filter:brightness(1.06);box-shadow:0 12px 30px rgba(131,113,255,.27)}
+button.secondary{color:#e3ecfb;background:linear-gradient(145deg,#1c2b42,#152235);border-color:#3c5270;box-shadow:inset 0 1px rgba(255,255,255,.04)}
+button.secondary:hover{background:#243851;border-color:#61789a}
+button.danger{background:linear-gradient(145deg,#572b40,#3c2133);color:#ffe4eb;border-color:#80506a;box-shadow:none}
+button:disabled{filter:saturate(.6);transform:none}
+.actions{gap:10px}
+.status{border-radius:14px;padding:13px 16px;box-shadow:0 10px 28px rgba(0,0,0,.15)}
+.status.ok{background:#0d2c2a;border-color:#2b766b;color:#aaf5df}
+.status.error{background:#381d2a;border-color:#8a405c;color:#ffc4d0}
+.serverbar{background:#091624;border:1px solid #334965;border-radius:17px;padding:14px;margin-top:20px}
+.server-avatar{border-radius:15px;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.serverselect label{color:#9badc6}
+.ai-head{align-items:center;margin-bottom:17px}
+.ai-head h2{font-size:22px}
+.ai-head p{max-width:730px;line-height:1.9}
+.ai-card,.systemcard{
+ position:relative;overflow:hidden;
+ background:linear-gradient(150deg,#142238,#0b1524);
+ border:1px solid rgba(130,159,198,.22);border-radius:19px;padding:19px;
+ transition:transform .22s,border-color .22s,box-shadow .22s;
+}
+.ai-card:before,.systemcard:before{
+ content:"";position:absolute;inset:0 0 auto;height:1px;opacity:.7;
+ background:linear-gradient(90deg,transparent,#a995ff,#71e6d5,transparent);
+}
+.ai-card:hover,.systemcard:hover{
+ transform:translateY(-3px);border-color:rgba(173,151,255,.42);
+ box-shadow:0 17px 42px rgba(0,0,0,.25),0 0 25px rgba(139,118,255,.06);
+}
+.ai-card h3,.systemcard h3{font-size:16px;font-weight:850}
+.ai-frame{
+ min-height:260px;border:1px dashed #465e7a;border-radius:16px;
+ background:radial-gradient(circle at 50% 44%,rgba(133,119,255,.16),transparent 62%),#081320;
+ margin:14px 0 15px;
+}
+.ai-empty{max-width:260px;color:#8499b4;line-height:2}
+.ai-preview{border-radius:13px;box-shadow:0 10px 35px rgba(0,0,0,.28)}
+.ai-preview.wide{width:100%;aspect-ratio:16/9;object-fit:cover}
+.systemcard p{color:#9badc5;line-height:1.85;min-height:45px}
+.items li{background:#0a1726;border:1px solid #2a415b;border-radius:12px;padding:10px 12px;color:#c1d0e3}
+.divider{background:rgba(145,169,204,.17)}
+.pill{backdrop-filter:blur(8px)}
+#login{
+ position:relative;isolation:isolate;overflow:hidden;max-width:490px;margin:11vh auto;padding:36px;
+ border:1px solid rgba(175,153,255,.29);border-radius:28px;
+ background:linear-gradient(145deg,rgba(22,32,53,.98),rgba(8,17,31,.98));
+ box-shadow:0 35px 110px rgba(0,0,0,.52),inset 0 1px rgba(255,255,255,.055);
+}
+#login:before{
+ content:"";position:absolute;z-index:-1;width:360px;height:360px;left:-170px;top:-200px;border-radius:50%;
+ background:radial-gradient(circle,rgba(157,130,255,.32),transparent 68%);
+}
+#login:after{content:"";position:absolute;z-index:-1;right:-100px;bottom:-170px;width:290px;height:290px;border-radius:50%;background:radial-gradient(circle,rgba(83,225,205,.17),transparent 70%)}
+#login>*{position:relative}
+#login .brand{color:#a9f1df;font-size:10px;letter-spacing:2.3px}
+#login h1{font-size:29px;line-height:1.45;margin:10px 0}
+#login p{line-height:2}
+@keyframes aqarPulse{0%,100%{opacity:1;box-shadow:0 0 10px #70f4c7}50%{opacity:.45;box-shadow:0 0 3px #70f4c7}}
+@keyframes aqarFloat{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(2deg)}}
+@media(max-width:1080px){
+ .shell{grid-template-columns:1fr;padding:17px;gap:17px}
+ .sidebar{height:auto;position:relative;top:auto}
+ .nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .sidefoot{display:none}
+ .hero{grid-template-columns:minmax(0,1fr) minmax(220px,.6fr);padding:31px 28px}
+ .hero-visual{transform:scale(.88)}
+}
+@media(max-width:700px){
+ .shell{padding:11px;gap:12px}
+ .sidebar{padding:15px;border-radius:19px}
+ .nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nav a{padding:9px;font-size:12px}
+ .topbar{align-items:flex-start;flex-direction:column;gap:12px}
+ .topbar h1{font-size:22px}
+ .hero{display:block;padding:25px 20px;min-height:0}
+ .hero h2{font-size:30px;max-width:100%}
+ .hero p{font-size:13px}
+ .hero-visual{min-height:205px;transform:scale(.82);margin-top:4px}
+ .hero .stats{grid-template-columns:1fr;max-width:100%;gap:8px;margin-top:18px}
+ .hero .stat{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .hero .stat b{font-size:20px}
+ .panel{padding:17px;border-radius:18px;margin-top:14px}
+ .grid,.grid3,.items{grid-template-columns:1fr}
+ .ai-head{align-items:flex-start;flex-direction:column}
+ .ai-frame{min-height:210px}
+ #login{margin:8vh 13px;padding:26px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+.bot-server-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:16px}
+.bot-server-card{display:flex;align-items:center;gap:12px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#171c31dd,#101426dd);transition:.2s}
+.bot-server-card:hover{transform:translateY(-2px);border-color:#8c75ff88;box-shadow:0 10px 28px #0003}
+.bot-server-icon{width:48px;height:48px;flex:0 0 48px;border-radius:15px;display:grid;place-items:center;overflow:hidden;background:linear-gradient(140deg,#9a75ff,#62d6f4);color:#0a0b17;font-weight:900;font-size:20px}
+.bot-server-icon img{width:100%;height:100%;object-fit:cover}
+.bot-server-info{min-width:0;flex:1}.bot-server-info strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.bot-server-info small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.bot-server-link{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border:1px solid #48506d;border-radius:10px;color:#e9eaff;background:#232943;font-size:11px;font-weight:800;white-space:nowrap}
+.bot-server-empty{grid-column:1/-1;padding:22px;border:1px dashed #48506d;border-radius:14px;color:var(--muted);text-align:center}
+.bot-server-remove{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border:1px solid #7b3446;border-radius:10px;color:#ffe0e6;background:#401b2a;font-size:11px;font-weight:800;white-space:nowrap}.bot-server-remove:hover{background:#632237;border-color:#e66c88}.bot-server-actions{display:flex;flex-direction:column;gap:7px}
+@media(max-width:700px){.bot-server-grid{grid-template-columns:1fr}}
+</style><link rel="preload" as="image" href="/assets/discord-hero.webp"><link rel="stylesheet" href="/premium.css"></head>
+<body>
+<main id="login">
+ <div class="brand">AQAR STUDIO • DISCORD CONTROL</div>
+ <h1>مركز إدارة البوت والسيرفر</h1>
+ <p class="muted">مساحة تحكم خاصة، مرتبطة ببوت Discord مباشرة. سجّل دخول المالك ثم اربط حساب Discord لاختيار السيرفرات التي تديرها.</p>
+ <div class="field"><label>كلمة مرور لوحة المالك</label><input id="password" type="password" autocomplete="current-password" placeholder="كلمة المرور"></div>
+ <button id="loginBtn" style="width:100%">دخول إلى الاستوديو</button>
+ <p class="small">تسجيل الدخول يحمي إعدادات البوت، وربط Discord يحدد السيرفرات التي لديك صلاحية إدارتها.</p>
+</main>
+<div id="app" class="shell hidden">
+ <aside class="sidebar">
+  <div class="brandbox"><div class="brandmark"><img src="/site-logo.webp" alt="شعار AQAR STUDIO"></div><div class="brandtitle">AQAR STUDIO<small>BOT CONTROL CENTER</small></div></div>
+  <div class="navtitle">WORKSPACE</div>
+  <nav class="nav">
+   <a href="#overview" class="active"><span class="ico">⌂</span>الرئيسية</a>
+   <a href="#server"><span class="ico">◈</span>اختيار السيرفر</a>
+   <a href="#identity"><span class="ico">✦</span>هوية البوت</a>
+   <a href="#aiImageMaker"><span class="ico">✺</span>مصمم الصور AI</a>
+   <a href="#structure"><span class="ico">▦</span>بناء السيرفر</a>
+   <a href="#systems"><span class="ico">⚙</span>الأنظمة</a>
+   <a href="#moderation"><span class="ico">⬡</span>الإشراف والحماية</a>
+  </nav>
+  <div class="navtitle">MANAGE</div>
+  <nav class="nav">
+   <a href="#announcement"><span class="ico">↗</span>الإعلانات والاقتراحات</a>
+   <a href="#tickets"><span class="ico">▤</span>التذاكر والدعم</a>
+   <a href="#serverAssets"><span class="ico">▣</span>قنوات ورتب السيرفر</a>
+   <a href="#botServers"><span class="ico">◎</span>سيرفرات البوت</a>
+  </nav>
+  <div class="sidefoot"><div class="pill">SECURE SESSION</div><p class="small">لوحة خاصة بإدارة البوت والسيرفرات المصرح لك بها.</p><button id="logout" class="secondary" style="width:100%">تسجيل الخروج</button></div>
+ </aside>
+ <section class="workspace">
+  <header class="topbar"><div><h1>استوديو التحكم</h1><div class="sub">إدارة متكاملة لهوية البوت ومجتمعات Discord</div></div><div class="top-actions"><span class="pill">LIVE CONTROL</span><button id="refresh" class="secondary">تحديث البيانات</button></div></header>
+  <div id="status" class="status"></div>
+  <section class="hero" id="overview">
+   <div class="hero-copy">
+    <span class="pill"><span class="hero-live-dot"></span> AQAR COMMAND CENTER</span>
+    <div class="hero-kicker">YOUR SERVER. YOUR RULES.</div>
+    <h2>حوّل سيرفرك إلى<br><span>تجربة استثنائية.</span></h2>
+    <p>من تصميم هوية المجتمع إلى أنظمة الدعم والحماية، تحكم بكل التفاصيل من استوديو واحد متصل بـ Discord.</p>
+    <div class="actions">
+     <a href="#server"><button><span>◈</span> اختر سيرفرك</button></a>
+     <a href="#aiImageMaker"><button class="secondary">✦ افتح استوديو التصميم</button></a>
+    </div>
+    <div class="stats">
+     <div class="stat"><b id="statBot">—</b><span>حالة اتصال البوت</span></div>
+     <div class="stat"><b id="statGuilds">0</b><span>السيرفرات المتاحة لك</span></div>
+     <div class="stat"><b id="statModules">8+</b><span>أنظمة وأدوات الإدارة</span></div>
+    </div>
+   </div>
+   <div class="hero-visual" aria-hidden="true">
+    <div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div>
+    <div class="hero-core"><div class="core-mark">A</div><div class="core-ring"></div></div>
+    <div class="hero-float float-top"><span class="float-icon">✦</span><div><b>CREATIVE STUDIO</b><small>DESIGN YOUR COMMUNITY</small></div></div>
+    <div class="hero-float float-bottom"><span class="float-pulse"></span><div><b>CONTROL SYSTEM</b><small>TOOLS AT YOUR COMMAND</small></div></div>
+    <div class="hero-spark spark-one"></div><div class="hero-spark spark-two"></div>
+   </div>
+  </section>
+  <section class="panel" id="server">
+   <div class="panelhead"><h2>اختيار السيرفر</h2><span class="pill">ADMIN ACCESS</span></div>
+   <p class="muted">اربط حساب Discord، وسنعرض فقط السيرفرات التي تملك فيها صلاحية Administrator أو Manage Server ويكون البوت موجوداً فيها.</p>
+   <div class="actions"><button id="connectDiscord">ربط حساب Discord</button><button id="reloadGuilds" class="secondary" disabled>تحديث قائمة السيرفرات</button><button id="disconnectDiscord" class="secondary">فصل Discord</button></div>
+   <div class="serverbar"><div class="server-avatar" id="serverAvatar">A</div><div class="serverselect"><label>السيرفر النشط</label><select id="guildSelect" disabled><option value="">اربط Discord أولاً</option></select></div><span class="pill" id="guildAccess">NOT CONNECTED</span></div>
+   <input id="guildId" type="hidden">
+  </section>
+  <section class="panel" id="botServers">
+   <div class="panelhead"><h2>كل السيرفرات التي يوجد فيها البوت</h2><span class="pill" id="botGuildCount">—</span></div>
+   <p class="muted">قائمة مستقلة تعرض كل السيرفرات التي انضم إليها البوت، حتى لو لم تكن تملك أنت صلاحية إدارتها.</p>
+   <div class="actions"><button id="refreshBotServers">تحديث قائمة السيرفرات</button></div>
+   <div id="botServersList" class="bot-server-grid"><div class="bot-server-empty">سيتم تحميل القائمة بعد تسجيل الدخول.</div></div>
+  </section>
+  <section class="panel" id="identity">
+   <div class="panelhead"><h2>هوية البوت والتطبيق</h2><span class="pill">BRAND IDENTITY</span></div>
+   <div class="grid">
+    <div class="field"><label>اسم البوت</label><input id="botName" maxlength="32" placeholder="اسم البوت"></div>
+    <div class="field"><label>الصورة الشخصية للبوت</label><input id="botAvatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></div>
+    <div class="field"><label>بانر البوت</label><input id="botBanner" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></div>
+    <div class="field"><label>وصف التطبيق</label><textarea id="appDescription" maxlength="400" placeholder="وصف التطبيق"></textarea></div>
+    <div class="field"><label>أيقونة التطبيق</label><input id="appIcon" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></div>
+    <div class="field"><label>غلاف التطبيق</label><input id="appCover" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></div>
+   </div>
+   <div class="actions"><button id="saveBot">حفظ هوية البوت</button><button id="saveApp" class="secondary">حفظ هوية التطبيق</button></div>
+   <p class="sectionnote">قد تفرض Discord قيوداً على تغيير بعض صور البوت والبانرات أو تتطلب أهلية معينة.</p>
+  </section>
+  <section class="panel" id="aiImageMaker">
+   <div class="ai-head"><div><h2>مصمم هوية السيرفر بالذكاء الاصطناعي</h2><p class="muted">اكتب فكرة مجتمعك، واختر النمط، ودع الذكاء الاصطناعي يصمم أيقونة وبانراً متناسقين. راجع النتيجة قبل التطبيق.</p></div><span class="pill">AI CREATIVE LAB</span></div>
+   <div class="field"><label>فكرة التصميم</label><textarea id="serverImagePrompt" maxlength="700" placeholder="مثال: مجتمع ألعاب سعودي، مدينة مستقبلية، ألوان بنفسجية وسماوية، طابع سينمائي وفخم"></textarea></div>
+   <div class="grid">
+    <div class="ai-card"><h3>أيقونة السيرفر</h3><div class="ai-frame"><img id="generatedIconPreview" class="ai-preview hidden" alt="معاينة الأيقونة"><div id="iconPlaceholder" class="ai-empty">مساحة معاينة الأيقونة</div></div><div class="actions"><button id="generateIcon">إنشاء أيقونة</button><button id="applyGeneratedIcon" class="secondary" disabled>تطبيق على السيرفر</button></div></div>
+    <div class="ai-card"><h3>بانر السيرفر</h3><div class="ai-frame"><img id="generatedBannerPreview" class="ai-preview wide hidden" alt="معاينة البانر"><div id="bannerPlaceholder" class="ai-empty">مساحة معاينة البانر</div></div><div class="actions"><button id="generateBanner">إنشاء بانر</button><button id="applyGeneratedBanner" class="secondary" disabled>تطبيق على السيرفر</button></div></div>
+   </div>
+   <p class="sectionnote">توليد الصور يعمل عبر Cloudflare Workers AI ضمن الحصة المجانية اليومية. لن تتغير صورة السيرفر حتى تضغط تطبيق. أهلية البانر تخضع لشروط Discord.</p>
+  </section>
+  <section class="panel" id="structure">
+   <div class="panelhead"><h2>بناء هيكل السيرفر</h2><span class="pill">SERVER BUILDER</span></div>
+   <p class="muted">أنشئ أقساماً وقنوات جاهزة حسب نوع المجتمع بدلاً من بناء كل قناة يدوياً.</p>
+   <div class="grid">
+    <div class="field"><label>قالب السيرفر</label><select id="templateSelect"><option value="gaming">مجتمع ألعاب</option><option value="roblox">Roblox</option><option value="minecraft">Minecraft</option><option value="community">مجتمع عام</option><option value="store">متجر وخدمات</option></select></div>
+    <div class="field"><label>تأكيد إنشاء القنوات</label><select id="templateConfirm"><option value="">اختر للتأكيد</option><option value="yes">نعم، أنشئ أقساماً وقنوات جديدة</option></select></div>
+   </div>
+   <button id="buildTemplate">إنشاء هيكل السيرفر</button><p class="sectionnote">القالب ينشئ قنوات وأقساماً جديدة ولا يحذف أي قناة أو رتبة موجودة.</p>
+  </section>
+  <section class="panel" id="systems">
+   <div class="panelhead"><h2>أنظمة المجتمع</h2><span class="pill">COMMUNITY SYSTEMS</span></div>
+   <div class="grid">
+    <div class="systemcard"><div class="sysico">👋</div><h3>نظام الترحيب</h3><p>حدد قناة الترحيب الافتراضية التي يستخدمها Discord لرسائل دخول الأعضاء.</p><div class="field"><label>قناة الترحيب</label><select id="welcomeChannel"></select></div><button id="saveWelcome">تفعيل قناة الترحيب</button></div>
+    <div class="systemcard"><div class="sysico">🧩</div><h3>نظام القنوات والرتب</h3><p>إنشاء قناة أو رتبة بلون مخصص مباشرة في السيرفر.</p><div class="field"><label>اسم القناة</label><input id="channelName" maxlength="100" placeholder="مثال: الإعلانات"></div><div class="field"><label>نوع القناة</label><select id="channelType"><option value="0">نصية</option><option value="2">صوتية</option><option value="4">قسم</option><option value="5">إعلانات</option></select></div><button id="createChannel">إنشاء قناة</button><div class="divider"></div><div class="field"><label>اسم الرتبة</label><input id="roleName" maxlength="100"></div><div class="field"><label>لون الرتبة</label><input id="roleColor" type="color" value="#9b75ff"></div><button id="createRole" class="secondary">إنشاء رتبة</button></div>
+   </div>
+  </section>
+  <section class="panel" id="announcement">
+   <div class="panelhead"><h2>الإعلانات والاقتراحات</h2><span class="pill">COMMUNICATION</span></div>
+   <div class="grid">
+    <div class="systemcard"><div class="sysico">📣</div><h3>إرسال إعلان منسق</h3><div class="field"><label>قناة الإرسال</label><select id="announcementChannel"></select></div><div class="field"><label>عنوان الإعلان</label><input id="announcementTitle" maxlength="256"></div><div class="field"><label>نص الإعلان</label><textarea id="announcementText" maxlength="4000"></textarea></div><button id="sendAnnouncement">إرسال الإعلان</button></div>
+    <div class="systemcard"><div class="sysico">💡</div><h3>نشر اقتراح</h3><div class="field"><label>قناة الاقتراحات</label><select id="suggestionChannel"></select></div><div class="field"><label>عنوان الاقتراح</label><input id="suggestionTitle" maxlength="256" value="اقتراح جديد"></div><div class="field"><label>تفاصيل الاقتراح</label><textarea id="suggestionText" maxlength="4000"></textarea></div><button id="sendSuggestion" class="secondary">نشر الاقتراح</button></div>
+   </div>
+  </section>
+  <section class="panel" id="tickets">
+   <div class="panelhead"><h2>التذاكر والدعم الفني</h2><span class="pill">SUPPORT DESK</span></div>
+   <p class="muted">افتح قناة تذكرة خاصة بصاحب الطلب، مع صلاحيات مشاهدة وكتابة له وللبوت. يمكن تحديد رتبة فريق الدعم.</p>
+   <div class="grid">
+    <div class="field"><label>عنوان التذكرة</label><input id="ticketTitle" maxlength="70" placeholder="مشكلة تقنية"></div>
+    <div class="field"><label>رتبة فريق الدعم (اختياري)</label><select id="ticketStaffRole"></select></div>
+   </div>
+   <button id="createTicket">فتح قناة تذكرة خاصة لي</button>
+  </section>
+  <section class="panel" id="moderation">
+   <div class="panelhead"><h2>الإشراف والحماية</h2><span class="pill">SECURITY & MODERATION</span></div>
+   <div class="grid">
+    <div class="systemcard"><div class="sysico">🛡️</div><h3>حماية الروابط</h3><p>إعداد قاعدة AutoMod لمنع الروابط والدعوات في الرسائل.</p><label><input type="checkbox" id="automodEnabled" checked> تفعيل منع الروابط</label><div style="margin-top:12px"><button id="saveAutoMod">حفظ إعداد الحماية</button></div></div>
+    <div class="systemcard"><div class="sysico">⚖️</div><h3>إجراء إشرافي</h3><p>مهلة مؤقتة أو طرد أو حظر عضو. تحقق من رقم العضو قبل التنفيذ.</p><div class="field"><label>معرّف العضو</label><input id="modUserId" inputmode="numeric" placeholder="Discord User ID"></div><div class="field"><label>الإجراء</label><select id="modAction"><option value="timeout">إسكات مؤقت</option><option value="kick">طرد</option><option value="ban">حظر</option></select></div><div class="field"><label>مدة الإسكات بالدقائق</label><input id="modMinutes" type="number" min="1" max="40320" value="10"></div><div class="field"><label>السبب</label><input id="modReason" maxlength="400"></div><label><input type="checkbox" id="confirmMod"> أؤكد تنفيذ الإجراء على هذا العضو</label><div style="margin-top:12px"><button id="executeMod" class="danger">تنفيذ الإجراء</button></div></div>
+   </div>
+  </section>
+  <section class="panel" id="serverAssets">
+   <div class="panelhead"><h2>نظرة على قنوات ورتب السيرفر</h2><span class="pill">SERVER INVENTORY</span></div>
+   <div class="grid"><div><h3>القنوات</h3><ul id="channels" class="items"><li>اختر سيرفراً لعرض القنوات.</li></ul></div><div><h3>الرتب</h3><ul id="roles" class="items"><li>اختر سيرفراً لعرض الرتب.</li></ul></div></div>
+  </section>
+
+  <section class="panel" id="emojiLab">
+   <div class="panelhead"><h2>استوديو الإيموجي والملصقات بالذكاء الاصطناعي</h2><span class="pill">AI EMOJI & STICKERS</span></div>
+   <p class="sectionnote">أنشئ رسماً مخصصاً، راجعه، ثم ارفعه إلى السيرفر. يحتاج البوت صلاحية إدارة التعبيرات والملصقات.</p>
+   <div class="emoji-layout">
+    <div class="emoji-form">
+     <div class="field"><label>نوع التصميم</label><select id="serverAssetKind"><option value="emoji">إيموجي</option><option value="sticker">ملصق</option></select></div>
+     <div class="field"><label>اسم العنصر (حروف إنجليزية وأرقام وشرطة سفلية)</label><input id="serverAssetName" maxlength="32" value="new_emoji" placeholder="cool_emoji"></div>
+     <div class="field"><label>وصف التصميم</label><textarea id="serverAssetPrompt" maxlength="500" rows="4" placeholder="مثال: تنين صغير بنفسجي يضحك، تعبير لطيف، خلفية شفافة"></textarea></div>
+     <div class="asset-actions"><button type="button" id="generateServerAssetButton" onclick="generateServerAsset()">توليد بالذكاء الاصطناعي</button><button type="button" id="publishServerAssetButton" class="secondary" onclick="publishServerAsset()" disabled>رفع إلى السيرفر</button></div>
+    </div>
+    <div class="asset-preview"><div id="serverAssetPlaceholder">ستظهر معاينة التصميم هنا</div><img id="serverAssetPreview" class="hidden" alt="معاينة الإيموجي أو الملصق"></div>
+   </div>
+  </section>
+  <a class="premium-studio-button" href="/studio.html">العودة إلى استوديو Discord ↗</a><footer class="small" style="padding:18px 4px;text-align:center">AQAR STUDIO • DISCORD CONTROL CENTER</footer>
+ </section>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const state={guilds:[],channels:[],roles:[],icon:null,banner:null};
+function status(message,type){const el=$('status');el.textContent=message;el.className='status show '+(type||'');}
+function password(){return sessionStorage.getItem('aq_dashboard_password')||'';}
+function showApp(){ $('login').classList.add('hidden');$('app').classList.remove('hidden');}
+function showLogin(){ $('login').classList.remove('hidden');$('app').classList.add('hidden');}
+async function api(action,data){
+ const response=await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json',...(password()?{Authorization:'Bearer '+password()}:{})},body:JSON.stringify({action,...(data||{})})});
+ const result=await response.json().catch(()=>({error:'رد غير مفهوم من الخادم'}));
+ if(!response.ok)throw new Error(result.error||('HTTP '+response.status));
+ return result;
+}
+async function imageData(id){
+ const file=$(id).files[0];if(!file)return undefined;
+ if(file.size>6*1024*1024)throw new Error('حجم الصورة يتجاوز 6 ميجابايت.');
+ return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('تعذرت قراءة الصورة.'));reader.readAsDataURL(file);});
+}
+async function login(){
+ try{const p=$('password').value;if(!p)throw new Error('أدخل كلمة المرور أولاً.');
+ const response=await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',password:p})});
+ const data=await response.json();if(!response.ok)throw new Error(data.error||'فشل تسجيل الدخول.');
+ sessionStorage.setItem('aq_dashboard_password',p);showApp();status('تم تسجيل الدخول. اربط حساب Discord لاختيار السيرفرات.','ok');await refreshOverview();await loadBotServers();
+ }catch(error){status(error.message,'error');}
+}
+async function refreshOverview(){
+ try{const data=await api('overview');$('botName').value=data.bot?.username||'';$('appDescription').value=data.app?.description||'';$('statBot').textContent='متصل';}
+ catch(error){status(error.message,'error');}
+}
+async function removeBotFromServer(guild,button){
+ const label=guild?.name||'هذا السيرفر';
+ if(!guild?.id)return;
+ const confirmed=confirm('تأكيد إزالة البوت من سيرفر "'+label+'"؟\\nسيغادر البوت السيرفر ولن ينفذ أوامره فيه حتى تضيفه مجدداً.');
+ if(!confirmed)return;
+ button.disabled=true;button.textContent='جاري الإزالة...';
+ try{
+  const response=await fetch('/api/bot-servers',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password()},body:JSON.stringify({action:'leave',guildId:guild.id})});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة رد Discord.'}));
+  if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+  status('غادر البوت سيرفر "'+label+'" بنجاح.','ok');
+  await loadBotServers();
+ }catch(error){
+  status(error.message,'error');
+  button.disabled=false;button.textContent='إزالة البوت';
+ }
+}
+async function loadBotServers(){
+ const button=$('refreshBotServers'),list=$('botServersList'),count=$('botGuildCount');
+ if(button){button.disabled=true;button.textContent='جاري جلب القائمة...';}
+ if(list)list.innerHTML='<div class="bot-server-empty">يتم جلب سيرفرات البوت من Discord...</div>';
+ try{
+  const response=await fetch('/api/bot-servers',{method:'GET',headers:{Authorization:'Bearer '+password()}});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة رد Discord.'}));
+  if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+  const guilds=Array.isArray(data.guilds)?data.guilds:[];
+  if(count)count.textContent=String(guilds.length)+' سيرفر';
+  if(list){
+   list.innerHTML='';
+   if(!guilds.length){list.innerHTML='<div class="bot-server-empty">لم يتم العثور على سيرفرات لهذا البوت.</div>';return;}
+   guilds.sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+   for(const guild of guilds){
+    const card=document.createElement('article');card.className='bot-server-card';
+    const avatar=document.createElement('div');avatar.className='bot-server-icon';
+    if(guild.icon){
+     const img=document.createElement('img');img.alt='';img.src='https://cdn.discordapp.com/icons/'+encodeURIComponent(guild.id)+'/'+encodeURIComponent(guild.icon)+'.png?size=96';avatar.appendChild(img);
+    }else avatar.textContent=(guild.name||'D').trim().slice(0,1).toUpperCase();
+    const info=document.createElement('div');info.className='bot-server-info';
+    const name=document.createElement('strong');name.textContent=guild.name||'سيرفر بدون اسم';
+    const details=document.createElement('small');details.textContent='ID: '+guild.id+(Number.isFinite(guild.approximate_member_count)?' • '+guild.approximate_member_count.toLocaleString('en-US')+' عضو':'');
+    info.append(name,details);
+    const actions=document.createElement('div');actions.className='bot-server-actions';
+    const link=document.createElement('a');link.className='bot-server-link';link.href='https://discord.com/channels/'+encodeURIComponent(guild.id);link.target='_blank';link.rel='noopener noreferrer';link.textContent='فتح السيرفر';
+    const remove=document.createElement('button');remove.type='button';remove.className='bot-server-remove';remove.textContent='إزالة البوت';remove.onclick=()=>removeBotFromServer(guild,remove);
+    actions.append(link,remove);card.append(avatar,info,actions);list.appendChild(card);
+   }
+  }
+  status('تم تحديث قائمة سيرفرات البوت: '+guilds.length+' سيرفر.','ok');
+ }catch(error){
+  if(list)list.innerHTML='<div class="bot-server-empty"></div>';
+  const empty=list?.querySelector('.bot-server-empty');if(empty)empty.textContent=error.message;
+  status(error.message,'error');
+ }finally{
+  if(button){button.disabled=false;button.textContent='تحديث قائمة السيرفرات';}
+ }
+}
+async function loadGuilds(){
+ try{
+  const data=await api('my_guilds');state.guilds=data.guilds||[];$('statGuilds').textContent=String(state.guilds.length);
+  $('guildSelect').innerHTML='';
+  if(!state.guilds.length){$('guildSelect').innerHTML='<option value="">لا توجد سيرفرات متاحة (تحقق من وجود البوت وصلاحياتك)</option>';$('guildSelect').disabled=true;status('لم نجد سيرفرات يملك حسابك فيها صلاحية إدارة والبوت موجود فيها.','');return;}
+  for(const guild of state.guilds){const option=document.createElement('option');option.value=guild.id;option.textContent=guild.name;$('guildSelect').appendChild(option);}
+  $('guildSelect').disabled=false;$('reloadGuilds').disabled=false;$('guildAccess').textContent='CONNECTED';$('guildAccess').style.color='#70e8bd';
+  if($('guildId').value&&state.guilds.some(g=>g.id===$('guildId').value))$('guildSelect').value=$('guildId').value;
+  $('guildId').value=$('guildSelect').value;await loadGuild();
+ }catch(error){$('guildAccess').textContent='NOT CONNECTED';status(error.message,'error');}
+}
+function fillChannelSelect(id,channels){
+ const select=$(id);select.innerHTML='';
+ const textChannels=channels.filter(x=>[0,5].includes(x.type));
+ for(const channel of textChannels){const opt=document.createElement('option');opt.value=channel.id;opt.textContent='# '+channel.name;select.appendChild(opt);}
+ if(!textChannels.length){const opt=document.createElement('option');opt.value='';opt.textContent='لا توجد قنوات نصية';select.appendChild(opt);}
+}
+async function loadGuild(){
+ try{
+  const guildId=$('guildSelect').value||$('guildId').value;if(!guildId)throw new Error('اختر سيرفراً أولاً.');
+  $('guildId').value=guildId;
+  const data=await api('overview',{guildId});
+  state.channels=data.channels||[];state.roles=data.roles||[];
+  const guild=state.guilds.find(g=>g.id===guildId);$('serverAvatar').innerHTML=guild?.icon?'<img src="'+guild.icon+'" alt="">':(guild?.name||'A').slice(0,1);
+  $('channels').innerHTML='';state.channels.forEach(channel=>{const li=document.createElement('li');li.textContent=(channel.type===2?'◉ ':channel.type===4?'▣ ':'# ')+channel.name;$('channels').appendChild(li);});
+  $('roles').innerHTML='';state.roles.forEach(role=>{const li=document.createElement('li');li.textContent=role.name;$('roles').appendChild(li);});
+  for(const id of ['welcomeChannel','announcementChannel','suggestionChannel'])fillChannelSelect(id,state.channels);
+  $('ticketStaffRole').innerHTML='<option value="">بدون رتبة دعم</option>';
+  state.roles.filter(role=>role.name!=='@everyone').forEach(role=>{const option=document.createElement('option');option.value=role.id;option.textContent=role.name;$('ticketStaffRole').appendChild(option);});
+  status('تم تحميل السيرفر وقنواته ورتبه.','ok');
+ }catch(error){status(error.message,'error');}
+}
+async function connectDiscord(){location.href='/api/discord-auth?action=login';}
+async function disconnectDiscord(){
+ try{await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password()},body:JSON.stringify({action:'logout'})});}
+ catch{}
+ location.href='/api/discord-auth?action=logout';
+}
+async function saveBot(){
+ try{await api('bot_profile',{username:$('botName').value.trim(),avatar:await imageData('botAvatar'),banner:await imageData('botBanner')});status('تم إرسال تحديث هوية البوت إلى Discord.','ok');}
+ catch(error){status(error.message,'error');}
+}
+async function saveApp(){
+ try{await api('app_profile',{description:$('appDescription').value,icon:await imageData('appIcon'),cover_image:await imageData('appCover')});status('تم إرسال تحديث التطبيق إلى Discord.','ok');}
+ catch(error){status(error.message,'error');}
+}
+async function saveGuildProfile(data){
+ const guildId=$('guildId').value;if(!guildId)throw new Error('اختر السيرفر أولاً.');
+ return api('guild_profile',{guildId,...data});
+}
+async function generateGuildImage(kind){
+ if(!$('guildId').value)throw new Error('اختر السيرفر أولاً.');
+ const button=kind==='icon'?'generateIcon':'generateBanner';
+ const preview=kind==='icon'?'generatedIconPreview':'generatedBannerPreview';
+ const placeholder=kind==='icon'?'iconPlaceholder':'bannerPlaceholder';
+ const apply=kind==='icon'?'applyGeneratedIcon':'applyGeneratedBanner';
+ $(button).disabled=true;$(button).textContent='جاري التصميم...';
+ status('يتم الآن تصميم الصورة بالذكاء الاصطناعي.','');
+ try{
+  const response=await fetch('/api/image-generation',{method:'POST',headers:{'Content-Type':'application/json',...(password()?{Authorization:'Bearer '+password()}:{})},body:JSON.stringify({kind,prompt:$('serverImagePrompt').value.trim(),serverName:$('guildSelect').selectedOptions[0]?.textContent||''})});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة رد خدمة الصور.'}));
+  if(!response.ok)throw new Error(data.error||'تعذر توليد الصورة.');
+  state[kind]=data.image;$(preview).src=data.image;$(preview).classList.remove('hidden');$(placeholder).classList.add('hidden');$(apply).disabled=false;
+  status('تم إنشاء التصميم. راجعه ثم اضغط تطبيق.','ok');
+ }catch(error){status(error.message,'error');}
+ finally{$(button).disabled=false;$(button).textContent=kind==='icon'?'إنشاء أيقونة':'إنشاء بانر';}
+}
+async function applyGenerated(kind){
+ const image=state[kind];if(!image)throw new Error('أنشئ الصورة أولاً.');
+ const id=kind==='icon'?'applyGeneratedIcon':'applyGeneratedBanner';$(id).disabled=true;$(id).textContent='جاري التطبيق...';
+ try{if(kind==='icon')await saveGuildProfile({icon:image});else await saveGuildProfile({banner:image});status(kind==='icon'?'تم تطبيق أيقونة السيرفر.':'تم تطبيق بانر السيرفر.','ok');}
+ catch(error){status(error.message,'error');}
+ finally{$(id).disabled=false;$(id).textContent='تطبيق على السيرفر';}
+}
+async function createChannel(){
+ try{await api('channel_create',{guildId:$('guildId').value,name:$('channelName').value.trim(),type:Number($('channelType').value)});status('تم إنشاء القناة.','ok');await loadGuild();}
+ catch(error){status(error.message,'error');}
+}
+async function createRole(){
+ try{await api('role_create',{guildId:$('guildId').value,name:$('roleName').value.trim(),color:$('roleColor').value});status('تم إنشاء الرتبة.','ok');await loadGuild();}
+ catch(error){status(error.message,'error');}
+}
+async function buildTemplate(){
+ if($('templateConfirm').value!=='yes'){status('أكد إنشاء الهيكل أولاً من قائمة التأكيد.','error');return;}
+ const button=$('buildTemplate');button.disabled=true;button.textContent='جاري البناء...';
+ try{const data=await api('setup_template',{guildId:$('guildId').value,template:$('templateSelect').value});status('تم إنشاء '+data.count+' قنوات وأقسام جديدة.','ok');$('templateConfirm').value='';await loadGuild();}
+ catch(error){status(error.message,'error');}
+ finally{button.disabled=false;button.textContent='إنشاء هيكل السيرفر';}
+}
+async function sendMessage(action){
+ const isSuggestion=action==='send_suggestion';
+ try{await api(action,{guildId:$('guildId').value,channelId:$(isSuggestion?'suggestionChannel':'announcementChannel').value,title:$(isSuggestion?'suggestionTitle':'announcementTitle').value,description:$(isSuggestion?'suggestionText':'announcementText').value});status(isSuggestion?'تم نشر الاقتراح.':'تم إرسال الإعلان.','ok');}
+ catch(error){status(error.message,'error');}
+}
+async function createTicket(){
+ try{const data=await api('ticket_create',{guildId:$('guildId').value,title:$('ticketTitle').value,staffRoleId:$('ticketStaffRole').value});status('تم فتح تذكرتك: '+data.channel.name,'ok');await loadGuild();}
+ catch(error){status(error.message,'error');}
+}
+async function saveWelcome(){
+ try{await api('welcome_channel',{guildId:$('guildId').value,channelId:$('welcomeChannel').value});status('تم تحديد قناة الترحيب الافتراضية.','ok');}
+ catch(error){status(error.message,'error');}
+}
+async function saveAutoMod(){
+ try{await api('automod_links',{guildId:$('guildId').value,enabled:$('automodEnabled').checked});status('تم تحديث قاعدة منع الروابط في Discord AutoMod.','ok');}
+ catch(error){status(error.message,'error');}
+}
+async function executeMod(){
+ if(!$('confirmMod').checked){status('ضع علامة التأكيد قبل تنفيذ الإجراء الإشرافي.','error');return;}
+ const kind=$('modAction').value;
+ if((kind==='kick'||kind==='ban')&&!confirm(kind==='ban'?'تأكيد حظر العضو؟':'تأكيد طرد العضو؟'))return;
+ try{await api('moderate_member',{guildId:$('guildId').value,userId:$('modUserId').value.trim(),kind,minutes:Number($('modMinutes').value),reason:$('modReason').value});status('تم تنفيذ الإجراء الإشرافي.','ok');$('confirmMod').checked=false;}
+ catch(error){status(error.message,'error');}
+}
+function selectNav(){
+ document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',()=>{document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('active'));a.classList.add('active');}));
+}
+$('loginBtn').onclick=login;$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+$('logout').onclick=()=>{sessionStorage.removeItem('aq_dashboard_password');showLogin();};
+$('refresh').onclick=refreshOverview;$('refreshBotServers').onclick=loadBotServers;$('connectDiscord').onclick=connectDiscord;$('disconnectDiscord').onclick=disconnectDiscord;$('reloadGuilds').onclick=loadGuilds;
+$('guildSelect').onchange=()=>{ $('guildId').value=$('guildSelect').value;loadGuild();};
+$('saveBot').onclick=saveBot;$('saveApp').onclick=saveApp;
+$('generateIcon').onclick=()=>generateGuildImage('icon');$('generateBanner').onclick=()=>generateGuildImage('banner');
+$('applyGeneratedIcon').onclick=()=>applyGenerated('icon');$('applyGeneratedBanner').onclick=()=>applyGenerated('banner');
+$('createChannel').onclick=createChannel;$('createRole').onclick=createRole;$('buildTemplate').onclick=buildTemplate;
+$('sendAnnouncement').onclick=()=>sendMessage('send_announcement');$('sendSuggestion').onclick=()=>sendMessage('send_suggestion');
+$('createTicket').onclick=createTicket;$('saveWelcome').onclick=saveWelcome;$('saveAutoMod').onclick=saveAutoMod;$('executeMod').onclick=executeMod;
+selectNav();
+const params=new URLSearchParams(location.search);
+if(params.get('discord')==='connected'){history.replaceState({},'',location.pathname);status('تم ربط حساب Discord بنجاح.','ok');}
+if(params.get('discord_error')){status(params.get('discord_error'),'error');history.replaceState({},'',location.pathname);}
+if(password()){showApp();refreshOverview();loadBotServers();if(params.get('discord')==='connected')loadGuilds();}
+
+let pendingServerAssetImage='';
+async function generateServerAsset(){
+ try{
+  if(!$('guildId')?.value)throw new Error('اختر السيرفر أولاً.');
+  const kind=$('serverAssetKind').value;
+  const prompt=$('serverAssetPrompt').value.trim();
+  if(!prompt)throw new Error('اكتب وصف التصميم أولاً.');
+  const button=$('generateServerAssetButton');button.disabled=true;button.textContent='جاري التصميم...';
+  status('يتم توليد تصميم '+(kind==='emoji'?'الإيموجي':'الملصق')+' بالذكاء الاصطناعي.','');
+  const designPrompt='Create exactly one clean Discord '+kind+' illustration. Transparent background, isolated centered subject, strong readable silhouette, polished smooth vector-like 3D style, no words, no letters, no watermark, square composition. User idea: '+prompt;
+  const response=await fetch('/api/image-generation',{method:'POST',headers:{'Content-Type':'application/json',...(password()?{Authorization:'Bearer '+password()}:{})},body:JSON.stringify({kind:'icon',prompt:designPrompt,serverName:$('guildSelect').selectedOptions[0]?.textContent||''})});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة خدمة الصور.'}));
+  if(!response.ok)throw new Error(data.error||'تعذر توليد الصورة.');
+  if(!data.image)throw new Error('لم ترجع خدمة الصور ملفاً صالحاً.');
+  pendingServerAssetImage=data.image;
+  $('serverAssetPreview').src=data.image;
+  $('serverAssetPreview').classList.remove('hidden');
+  $('serverAssetPlaceholder').classList.add('hidden');
+  $('publishServerAssetButton').disabled=false;
+  status('تم إنشاء المعاينة. راجع الاسم ثم ارفع العنصر إلى السيرفر.','ok');
+ }catch(error){status(error.message,'error');}
+ finally{const b=$('generateServerAssetButton');if(b){b.disabled=false;b.textContent='توليد بالذكاء الاصطناعي';}}
+}
+async function resizeServerAsset(dataUrl,size){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.onload=()=>{try{const c=document.createElement('canvas');c.width=size;c.height=size;const ctx=c.getContext('2d');const scale=Math.min(size/img.width,size/img.height);const w=img.width*scale,h=img.height*scale;ctx.clearRect(0,0,size,size);ctx.drawImage(img,(size-w)/2,(size-h)/2,w,h);resolve(c.toDataURL('image/png'));}catch(e){reject(e);}};
+  img.onerror=()=>reject(new Error('تعذرت معالجة الصورة الناتجة.'));
+  img.src=dataUrl;
+ });
+}
+async function publishServerAsset(){
+ try{
+  if(!pendingServerAssetImage)throw new Error('ولّد الصورة أولاً.');
+  const guildId=$('guildId').value;
+  if(!guildId)throw new Error('اختر السيرفر أولاً.');
+  const kind=$('serverAssetKind').value;
+  const name=$('serverAssetName').value.trim().toLowerCase();
+  if(!/^[a-z0-9_]{2,32}$/.test(name))throw new Error('الاسم يجب أن يكون من 2 إلى 32 حرفاً إنجليزياً أو رقماً أو _ .');
+  const button=$('publishServerAssetButton');button.disabled=true;button.textContent='جاري الرفع...';
+  const image=await resizeServerAsset(pendingServerAssetImage,kind==='emoji'?128:320);
+  const response=await fetch('/api/server-assets',{method:'POST',headers:{'Content-Type':'application/json',...(password()?{Authorization:'Bearer '+password()}:{})},body:JSON.stringify({guildId,kind,name,image,description:$('serverAssetPrompt').value.trim().slice(0,100),tags:'✨'})});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة رد Discord.'}));
+  if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+  status(kind==='emoji'?'تم رفع الإيموجي إلى السيرفر.':'تم رفع الملصق إلى السيرفر.','ok');
+  button.textContent='تم الرفع';
+ }catch(error){status(error.message,'error');const b=$('publishServerAssetButton');if(b){b.disabled=false;b.textContent='رفع إلى السيرفر';}}
+}
+</script>
+</body></html>
