@@ -14,6 +14,7 @@ const PERM = {
   VIEW_CHANNEL: 1024n,
   SEND_MESSAGES: 2048n,
   MANAGE_MESSAGES: 8192n,
+  READ_MESSAGE_HISTORY: 65536n,
   MANAGE_ROLES: 268435456n,
   MODERATE_MEMBERS: 1099511627776n
 };
@@ -387,7 +388,7 @@ async function setSlowmode(channelId, seconds, token, interaction) {
 }
 
 async function lockChannel(channelId, guildId, locked, token, interaction) {
-  requireActor(interaction, PERM.MANAGE_CHANNELS, 'تحتاج صلاحية Manage Channels لقفل القناة.');
+  requireActor(interaction, PERM.MANAGE_CHANNELS | PERM.MANAGE_ROLES, 'تحتاج صلاحية Manage Channels وManage Roles لقفل القناة.');
   requireBot(
     interaction,
     PERM.MANAGE_CHANNELS | PERM.MANAGE_ROLES,
