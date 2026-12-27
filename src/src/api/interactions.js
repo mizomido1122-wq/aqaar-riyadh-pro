@@ -1798,7 +1798,7 @@ async function postDoStarterMessage(channelId, title, purpose, starter, token) {
   } catch {
     msg = await discordApi('/channels/' + channelId + '/messages', token, {
       method: 'POST',
-      body: { content: '**' + String(title || 'دليل الروم').slice(0, 180) + '**\\n' + description.slice(0, 1800), allowed_mentions: { parse: [] } }
+      body: { content: '**' + String(title || 'دليل الروم').slice(0, 180) + '**\n' + description.slice(0, 1800), allowed_mentions: { parse: [] } }
     });
   }
   try { await discordApi('/channels/' + channelId + '/pins/' + msg.id, token, { method: 'PUT' }); }
