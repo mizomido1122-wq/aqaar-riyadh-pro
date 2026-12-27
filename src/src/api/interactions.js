@@ -1220,7 +1220,7 @@ async function askAI(question, context) {
           additionalProperties: false
         }
       }
-    }
+    },
     {
       type: 'function',
       function: {
