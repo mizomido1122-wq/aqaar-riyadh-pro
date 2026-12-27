@@ -1,0 +1,191 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const DISCORD_API = 'https://discord.com/api/v10';
+
+const commands = [
+  {
+    name: 'server-create',
+    description: 'إنشاء قنوات ورتب من قالب جاهز داخل السيرفر الحالي',
+    default_member_permissions: '0',
+    options: [{
+      type: 3, name: 'template', description: 'اختر قالب السيرفر', required: true,
+      choices: [
+        { name: 'ألعاب', value: 'gaming' },
+        { name: 'روبلوكس', value: 'roblox' },
+        { name: 'ماينكرافت', value: 'minecraft' },
+        { name: 'مجتمع', value: 'community' },
+        { name: 'متجر', value: 'store' }
+      ]
+    }]
+  },
+  {
+    name: 'server-wipe',
+    description: 'معاينة القنوات والرتب والإيموجي دون حذف أي شيء',
+    default_member_permissions: '0'
+  },
+  { name: 'server-info', description: 'عرض إحصائيات السيرفر والقنوات والرتب' },
+  {
+    name: 'member-info', description: 'عرض معلومات عضو ورتبه',
+    options: [{ type: 6, name: 'user', description: 'العضو المطلوب', required: true }]
+  },
+  {
+    name: 'announce', description: 'نشر إعلان في القناة الحالية',
+    default_member_permissions: '32',
+    options: [{ type: 3, name: 'message', description: 'نص الإعلان', required: true, max_length: 1800 }]
+  },
+  {
+    name: 'poll', description: 'إنشاء تصويت بخيارين في القناة الحالية',
+    default_member_permissions: '2048',
+    options: [
+      { type: 3, name: 'question', description: 'سؤال التصويت', required: true, max_length: 220 },
+      { type: 3, name: 'option_a', description: 'الخيار الأول', required: true, max_length: 70 },
+      { type: 3, name: 'option_b', description: 'الخيار الثاني', required: true, max_length: 70 }
+    ]
+  },
+  {
+    name: 'clear', description: 'حذف عدد محدد من الرسائل الحديثة',
+    default_member_permissions: '8192',
+    options: [{ type: 4, name: 'amount', description: 'عدد الرسائل من 2 إلى 50', required: true, min_value: 2, max_value: 50 }]
+  },
+  {
+    name: 'slowmode', description: 'تحديد وقت الانتظار بين رسائل الأعضاء',
+    default_member_permissions: '16',
+    options: [{ type: 4, name: 'seconds', description: '0 لإيقافه، والحد الأعلى 21600 ثانية', required: true, min_value: 0, max_value: 21600 }]
+  },
+  {
+    name: 'channel-lock', description: 'قفل أو فتح القناة النصية الحالية',
+    default_member_permissions: '16',
+    options: [{ type: 5, name: 'locked', description: 'فعّل لقفل القناة، وأوقف لفتحها', required: true }]
+  },
+  {
+    name: 'timeout', description: 'إعطاء عضو مهلة مؤقتة',
+    default_member_permissions: '1099511627776',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true },
+      { type: 4, name: 'minutes', description: 'مدة المهلة بالدقائق من 1 إلى 40320', required: true, min_value: 1, max_value: 40320 },
+      { type: 3, name: 'reason', description: 'سبب المهلة', required: false, max_length: 400 }
+    ]
+  },
+  {
+    name: 'kick', description: 'طرد عضو من السيرفر',
+    default_member_permissions: '2',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true },
+      { type: 3, name: 'reason', description: 'سبب الطرد', required: false, max_length: 400 }
+    ]
+  }
+];
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a || ''));
+  const right = Buffer.from(String(b || ''));
+  return left.length > 0 && left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function cleanCommand(command) {
+  const output = {};
+  for (const key of [
+    'name', 'name_localizations', 'description', 'description_localizations',
+    'options', 'default_member_permissions', 'type', 'nsfw',
+    'contexts', 'integration_types'
+  ]) {
+    if (command[key] !== undefined) output[key] = command[key];
+  }
+  if (output.type === undefined) output.type = 1;
+  return output;
+}
+
+async function discordRequest(path, token, method, body) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await fetch(DISCORD_API + path, {
+      method: method || 'GET',
+      headers: {
+        Authorization: 'Bot ' + token,
+        'Content-Type': 'application/json'
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+    });
+
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw }; }
+
+    if (response.status === 429) {
+      const retry = Number(data.retry_after || response.headers.get('retry-after') || 1);
+      if (attempt < 3 && Number.isFinite(retry) && retry <= 5) {
+        await new Promise(resolve => setTimeout(resolve, Math.max(250, Math.ceil(retry * 1000) + 150)));
+        continue;
+      }
+      throw new Error('Discord يقيّد تسجيل الأوامر مؤقتاً. أعد المحاولة بعد قليل.');
+    }
+
+    if (!response.ok) {
+      throw new Error(data.message || ('Discord API ' + response.status));
+    }
+    return data;
+  }
+
+  throw new Error('تعذر تسجيل الأوامر بعد إعادة المحاولة.');
+}
+
+module.exports = async function registerCommands(req, res) {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ ok: false, error: 'POST only' });
+  }
+
+  const expected = String(process.env.DASHBOARD_PASSWORD || '');
+  const authorization = String(req.headers.authorization || '');
+  const supplied = authorization.replace(/^Bearer\s+/i, '');
+  if (!safeEqual(supplied, expected)) {
+    return res.status(401).json({ ok: false, error: 'مفتاح الإدارة غير صالح أو انتهت الجلسة.' });
+  }
+
+  const applicationId = String(process.env.DISCORD_APPLICATION_ID || '').trim();
+  const token = String(process.env.DISCORD_BOT_TOKEN || '').trim();
+  if (!applicationId || !token) {
+    return res.status(503).json({ ok: false, error: 'إعداد DISCORD_APPLICATION_ID أو DISCORD_BOT_TOKEN غير موجود.' });
+  }
+
+  try {
+    const route = '/applications/' + encodeURIComponent(applicationId) + '/commands';
+    const existing = await discordRequest(route, token, 'GET');
+    if (!Array.isArray(existing)) throw new Error('تعذر قراءة أوامر التطبيق الحالية.');
+
+    const merged = new Map();
+    for (const command of existing) {
+      if (command?.name) merged.set(command.name, cleanCommand(command));
+    }
+
+    for (const command of commands) {
+      merged.set(command.name, {
+        ...cleanCommand(command),
+        contexts: [0],
+        integration_types: [0]
+      });
+    }
+
+    if (merged.size > 100) {
+      throw new Error('عدد الأوامر سيتجاوز حد Discord البالغ 100 أمر. احذف أوامر قديمة أولاً.');
+    }
+
+    const result = await discordRequest(route, token, 'PUT', Array.from(merged.values()));
+    const names = Array.isArray(result) ? result.map(command => command.name) : [];
+    return res.status(200).json({
+      ok: true,
+      count: names.length,
+      addedOrUpdated: commands.map(command => command.name),
+      message: 'تم تسجيل وتحديث ' + commands.length + ' أوامر جديدة أو محدثة، مع الحفاظ على الأوامر السابقة.'
+    });
+  } catch (error) {
+    console.error('Slash command registration failed:', error?.message || error);
+    return res.status(502).json({
+      ok: false,
+      error: error?.message || 'تعذر مزامنة أوامر Discord.'
+    });
+  }
+};
