@@ -47,7 +47,7 @@ const TEMPLATES = {
 };
 
 const LOCAL_COMMANDS = new Set([
-  'server-create', 'server-wipe', 'server-info', 'member-info',
+  'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock',
   'timeout', 'kick'
 ]);
@@ -456,6 +456,23 @@ async function runLocalCommand(interaction, commandName) {
   if (!/^\d{17,20}$/.test(channelId)) throw new Error('تعذر تحديد القناة الحالية.');
 
   switch (commandName) {
+    case 'help':
+      return [
+        '**أوامر AQAR Discord**',
+        '/server-info معلومات السيرفر',
+        '/member-info user معلومات عضو ورتبه',
+        '/announce message إعلان في القناة الحالية (إدارة السيرفر)',
+        '/poll question option_a option_b تصويت بخيارين',
+        '/clear amount تنظيف 2 إلى 50 رسالة حديثة (إدارة الرسائل)',
+        '/slowmode seconds تحديد الوضع البطيء (إدارة القنوات)',
+        '/channel-lock locked قفل أو فتح القناة (إدارة القنوات والرتب)',
+        '/timeout user minutes reason مهلة عضو (Moderate Members)',
+        '/kick user reason طرد عضو (Kick Members)',
+        '/server-create template إنشاء قالب داخل السيرفر، لمالك السيرفر فقط',
+        '/server-wipe معاينة فقط دون حذف، لمالك السيرفر فقط',
+        '',
+        'الأوامر التي تعدّل السيرفر تتحقق من صلاحياتك وصلاحيات البوت قبل التنفيذ.'
+      ].join('\\n');
     case 'server-create': {
       const userId = interaction.member?.user?.id || interaction.user?.id;
       await assertOwner(guildId, userId, token);
