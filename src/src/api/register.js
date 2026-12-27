@@ -102,7 +102,7 @@ const commands = [
     default_member_permissions: '2048',
     options: [
       { type: 3, name: 'title', description: 'عنوان الاستبيان', required: true, max_length: 100 },
-      { type: 3, name: 'questions', description: 'كل سطر: السؤال | الخيار الأول | الخيار الثاني (حتى 4 أسئلة)', required: true, max_length: 1000 },
+      { type: 3, name: 'questions', description: 'سؤال | خيار1 | خيار2 ثم ;; للسؤال التالي (حتى 4 أسئلة)', required: true, max_length: 1000 },
       { type: 5, name: 'multiple', description: 'السماح باختيار أكثر من إجابة لكل سؤال', required: false }
     ]
   }
