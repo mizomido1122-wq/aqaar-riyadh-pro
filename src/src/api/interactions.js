@@ -2087,7 +2087,8 @@ async function runLocalCommand(interaction, commandName) {
         '/nickname user nickname تغيير لقب عضو أو إعادة اسمه الأصلي (Manage Nicknames)',
         '/server-rename name تغيير اسم السيرفر (Manage Server)',
         '/ask question اسأل المساعد أو اطلب منه تنفيذ إجراء مدعوم داخل السيرفر',
-        '/admin task مدير السيرفر الذكي لتنفيذ مهام الإدارة المدعومة بالعربية',
+        '/do task اكتب طلبك بالعربية: أنشئ سيرفراً منظماً، قنوات مليئة برسائل، رتباً، تذاكر وصورة.',
+        '/admin task اسم المساعد الإداري القديم',
         '/questionnaire title questions إنشاء استبيان تفاعلي مثل شاشة الصورة',
         '/questionnaire-create title questions الاسم القديم للاستبيان',
         '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
@@ -2125,6 +2126,8 @@ async function runLocalCommand(interaction, commandName) {
       return askAI(String(option(interaction, 'question', '')), { guildId, channelId, token, interaction });
     case 'admin':
       return askAI(String(option(interaction, 'task', '')), { guildId, channelId, token, interaction });
+    case 'do':
+      return doManager(String(option(interaction, 'task', '')), { guildId, channelId, token, interaction });
     case 'questionnaire':
     case 'questionnaire-create':
       return createQuestionnaire(
@@ -2277,4 +2280,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports.config = { api: { bodyParser: false } };
+module.exports.config = { api: { bodyParser: false }, maxDuration: 300 };
