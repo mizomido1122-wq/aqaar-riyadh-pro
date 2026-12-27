@@ -1805,12 +1805,53 @@ async function postDoStarterMessage(channelId, title, purpose, starter, token) {
   catch (error) { console.warn('AQAR starter post could not be pinned:', error?.message || error); }
   return true;
 }
+async function postDoForumStarter(channel, action, token) {
+  const current = await discordApi('/channels/' + channel.id, token);
+  if (current.last_message_id) return false;
+  const active = await discordApi('/channels/' + channel.id + '/threads/active', token).catch(() => ({ threads: [] }));
+  if (Array.isArray(active.threads) && active.threads.length) return false;
+
+  const title = String(action.title || action.name || 'ابدأ هنا').trim().slice(0, 100) || 'ابدأ هنا';
+  const description = [
+    String(action.purpose || action.topic || '').trim(),
+    String(action.starter_message || '').trim()
+  ].filter(Boolean).join('\n\n').slice(0, 3900) ||
+    'هذا أول منشور في المنتدى. اكتب موضوعك بعنوان واضح، واشرح التفاصيل وأضف الصور أو الروابط المناسبة.';
+  const embed = {
+    title: String(action.title || 'دليل المنتدى').slice(0, 250),
+    description,
+    color: 0x5865F2,
+    footer: { text: 'AQAR • منتدى المجتمع' }
+  };
+  try {
+    await discordApi('/channels/' + channel.id + '/threads', token, {
+      method: 'POST',
+      body: {
+        name: title,
+        auto_archive_duration: 1440,
+        message: { embeds: [embed], allowed_mentions: { parse: [] } }
+      }
+    });
+  } catch {
+    await discordApi('/channels/' + channel.id + '/threads', token, {
+      method: 'POST',
+      body: {
+        name: title,
+        auto_archive_duration: 1440,
+        message: { content: '**' + title + '**\n' + description.slice(0, 1800), allowed_mentions: { parse: [] } }
+      }
+    });
+  }
+  return true;
+}
+
 async function createDoChannel(guildId, action, categoryId, botId, token, channels, interaction) {
   requireBot(interaction, PERM.MANAGE_CHANNELS | PERM.MANAGE_ROLES,
     'البوت يحتاج Manage Channels وManage Roles حتى ينشئ القنوات ويضمن وصوله لها.');
   const name = doNormalizeName(action.name);
-  const kind = String(action.channel_type || 'text').toLowerCase();
-  const type = kind === 'voice' ? 2 : kind === 'announcement' ? 5 : 0;
+  let kind = String(action.channel_type || 'text').toLowerCase();
+  if (!['text', 'voice', 'announcement', 'forum', 'stage'].includes(kind)) kind = 'text';
+  const type = kind === 'voice' ? 2 : kind === 'stage' ? 13 : kind === 'forum' ? 15 : kind === 'announcement' ? 5 : 0;
   let channel = channels.find(c => c.type === type && doNormalizeName(c.name) === name &&
     String(c.parent_id || '') === String(categoryId || ''));
   let created = false;
@@ -1824,15 +1865,20 @@ async function createDoChannel(guildId, action, categoryId, botId, token, channe
     if (type !== 2) body.topic = String(action.topic || action.purpose || '').slice(0, 1024);
     try { channel = await discordApi('/guilds/' + guildId + '/channels', token, { method: 'POST', body }); }
     catch (error) {
-      if (type !== 5) throw error;
+      if (![5, 15].includes(type)) throw error;
       body.type = 0;
       channel = await discordApi('/guilds/' + guildId + '/channels', token, { method: 'POST', body });
+      kind = 'text';
     }
     channels.push(channel);
     created = true;
   }
   await ensureDoBotAccess(channel.id, botId, token);
-  if (kind !== 'voice') {
+  if (kind === 'forum') {
+    const posted = await postDoForumStarter(channel, action, token);
+    return { channel, created, posted, companion: null };
+  }
+  if (!['voice', 'stage'].includes(kind)) {
     const posted = await postDoStarterMessage(
       channel.id, action.title || action.name, action.purpose || action.topic,
       action.starter_message, token
@@ -1917,15 +1963,16 @@ async function requestDoPlan(prompt, guild, channels, roles, key) {
     'نفذ الطلب داخل السيرفر الحالي، ولا تدّع إنشاء خادم Discord جديد.',
     'الهيكل: {"summary":"...","server_name":null,"server_description":null,"welcome_channel_name":null,"icon_prompt":null,"actions":[...]}',
     'الإجراءات: create_role {type,name,color,profile}; create_category {type,name,visibility,staff_role_name}; create_channel {type,name,channel_type,category_name,topic,purpose,title,starter_message}; send_message {type,channel_name,title,content}; create_ticket_panel {type,channel_name,title,description,category_name,support_role_name,logs_channel_name}.',
-    'channel_type: text أو voice أو announcement. profile: member أو vip أو support أو moderator.',
+    'channel_type: text أو voice أو stage أو announcement أو forum. profile: member أو vip أو support أو moderator.',
     'لا تستخدم إجراء غير مدرج. لا تحذف شيئاً ولا تحظر أو تطرد أو تمنح Administrator.',
     'عند طلب بناء سيرفر كامل، أنشئ 3-6 أقسام و8-22 قناة نصية مناسبة للفكرة.',
     'كل قناة نصية تحتاج topic وpurpose وtitle ورسالة افتتاحية starter_message مفيدة بالعربية، لا تتركها فارغة.',
-    'كل غرفة صوتية تنشأ معها تلقائياً غرفة دردشة نصية مرافقه برسالة افتتاحية.',
+    'كل غرفة voice أو stage تنشأ معها تلقائياً غرفة دردشة نصية مرافقه برسالة افتتاحية. كل منتدى ينشأ معه منشور افتتاحي داخل المنتدى.',
     'يمكن جعل قسم الإدارة visibility=staff واربطه برتبة أنشأتها بنفس الخطة.',
     'إذا احتاج السيرفر دعماً، أنشئ قناة تذاكر وأضف create_ticket_panel لتعمل التذاكر فعلياً.',
     'في طلب بناء سيرفر أنشئ icon_prompt لصورة مربعة احترافية بلا نصوص صغيرة أو شعارات معروفة، وحدد welcome_channel_name باسم قناة الترحيب إذا أنشأتها.',
     'لا تغيّر server_name إلا إذا طلب المستخدم ذلك. اترك server_name وserver_description null بخلاف ذلك.',
+    'المنتدى يحتاج تفعيل Community في Discord؛ إذا رفضه Discord يستبدل بروم نصي. لا تستخدم Media لأنها ما زالت تجريبية.',
     'لا تتجاوز 40 إجراء ولا تنشئ قنوات مكررة.'
   ].join('\n');
   const controller = new AbortController();
@@ -2023,17 +2070,29 @@ async function doManager(prompt, context) {
       const ch = maps.channels.get(doNormalizeName(a.channel_name)) ||
         channels.find(c => [0, 5].includes(c.type) && doNormalizeName(c.name) === doNormalizeName(a.channel_name));
       if (!ch) throw new Error('القناة غير موجودة: ' + (a.channel_name || ''));
-      const message = await discordApi('/channels/' + ch.id + '/messages', token, {
-        method: 'POST',
-        body: {
-          embeds: [{
-            title: String(a.title || 'رسالة إدارية').slice(0, 250),
-            description: String(a.content || '').slice(0, 3900),
-            color: 0x5865F2, footer: { text: 'AQAR • إدارة السيرفر' }
-          }],
-          allowed_mentions: { parse: [] }
-        }
-      });
+      let message;
+      try {
+        message = await discordApi('/channels/' + ch.id + '/messages', token, {
+          method: 'POST',
+          body: {
+            embeds: [{
+              title: String(a.title || 'رسالة إدارية').slice(0, 250),
+              description: String(a.content || '').slice(0, 3900),
+              color: 0x5865F2, footer: { text: 'AQAR • إدارة السيرفر' }
+            }],
+            allowed_mentions: { parse: [] }
+          }
+        });
+      } catch {
+        message = await discordApi('/channels/' + ch.id + '/messages', token, {
+          method: 'POST',
+          body: {
+            content: '**' + String(a.title || 'رسالة إدارية').slice(0, 160) + '**\n' +
+              String(a.content || '').slice(0, 1800),
+            allowed_mentions: { parse: [] }
+          }
+        });
+      }
       try { await discordApi('/channels/' + ch.id + '/pins/' + message.id, token, { method: 'PUT' }); } catch {}
       counts.posts++;
     } catch (e) { problems.push('رسالة ' + (a.channel_name || '') + ': ' + String(e.message || e).slice(0, 130)); }
