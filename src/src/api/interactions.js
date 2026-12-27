@@ -493,26 +493,44 @@ async function createSafeRole(guildId, name, token, interaction) {
 
 
 function parseTicketTopic(topic) {
-  const match = String(topic || '').match(/^aq-ticket:(\d{17,20}):(\d{17,20}|0):(open|closed)$/);
+  const match = String(topic || '').match(/^aq-ticket:(\d{17,20}):(\d{17,20}|0):(open|closed)(?::(\d{17,20}|0):([a-z]+):(\d{17,20}|0))?(?::(\d{17,20}|0))?$/);
   if (!match) return null;
-  return { ownerId: match[1], supportRoleId: match[2] === '0' ? '' : match[2], status: match[3] };
+  return {
+    ownerId: match[1],
+    supportRoleId: match[2] === '0' ? '' : match[2],
+    status: match[3],
+    logChannelId: !match[4] || match[4] === '0' ? '' : match[4],
+    type: match[5] || 'general',
+    claimedBy: !match[6] || match[6] === '0' ? '' : match[6]
+  };
+}
+
+function ticketTopic(ticket, status) {
+  return 'aq-ticket:' + ticket.ownerId + ':' + (ticket.supportRoleId || '0') + ':' +
+    (status || ticket.status) + ':' + (ticket.logChannelId || '0') + ':' +
+    (ticket.type || 'general') + ':' + (ticket.claimedBy || '0');
 }
 
 function ticketActorId(interaction) {
   return String(interaction.member?.user?.id || interaction.user?.id || '');
 }
 
-function canManageTicket(interaction, ticket) {
-  if (ticketActorId(interaction) === ticket.ownerId) return true;
-  if (hasPermissions(actorPermissions(interaction), PERM.MANAGE_CHANNELS) ||
-      hasPermissions(actorPermissions(interaction), PERM.MANAGE_GUILD)) return true;
+function isTicketStaff(interaction, ticket) {
+  const permissions = actorPermissions(interaction);
+  if (hasPermissions(permissions, PERM.MANAGE_CHANNELS) ||
+      hasPermissions(permissions, PERM.MANAGE_GUILD) ||
+      hasPermissions(permissions, PERM.ADMINISTRATOR)) return true;
   const roles = Array.isArray(interaction.member?.roles) ? interaction.member.roles.map(String) : [];
   return Boolean(ticket.supportRoleId && roles.includes(ticket.supportRoleId));
 }
 
+function canManageTicket(interaction, ticket) {
+  return ticketActorId(interaction) === ticket.ownerId || isTicketStaff(interaction, ticket);
+}
+
 function requireTicketManager(interaction, ticket) {
   if (!canManageTicket(interaction, ticket)) {
-    throw new Error('إغلاق التذكرة أو إدارة أعضائها متاح لصاحب التذكرة وفريق الدعم وإدارة السيرفر فقط.');
+    throw new Error('إدارة التذكرة متاحة لصاحبها وفريق الدعم والإدارة فقط.');
   }
 }
 
@@ -528,8 +546,22 @@ function ticketUserName(interaction) {
     .replace(/[^a-z0-9-]/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
-    .slice(0, 42);
+    .slice(0, 38);
   return clean || 'member';
+}
+
+const TICKET_TYPES = {
+  general: { label: 'استفسار عام', prefix: 'general' },
+  technical: { label: 'مشكلة تقنية', prefix: 'technical' },
+  billing: { label: 'الشراء والفواتير', prefix: 'billing' },
+  complaint: { label: 'شكوى أو بلاغ', prefix: 'complaint' },
+  other: { label: 'طلب آخر', prefix: 'other' }
+};
+
+function ticketConfigId(categoryId, supportRoleId, logChannelId) {
+  const value = 'aq:t:select:' + (categoryId || '0') + ':' + (supportRoleId || '0') + ':' + (logChannelId || '0');
+  if (value.length > 100) throw new Error('إعداد لوحة التذاكر أطول من الحد المسموح.');
+  return value;
 }
 
 async function createTicketPanel(guildId, channelId, interaction) {
@@ -540,51 +572,123 @@ async function createTicketPanel(guildId, channelId, interaction) {
     'البوت يحتاج View Channel وSend Messages وManage Channels لإنشاء نظام التذاكر.'
   );
 
-  const title = String(option(interaction, 'title', 'الدعم الفني')).trim().slice(0, 90);
-  const description = String(option(interaction, 'description', 'اضغط الزر بالأسفل لفتح تذكرة خاصة مع فريق الدعم.')).trim().slice(0, 900);
+  const title = String(option(interaction, 'title', 'مركز الدعم الفني')).trim().slice(0, 90);
+  const description = String(option(interaction, 'description', 'اختر نوع طلبك من القائمة، ثم أجب عن الأسئلة لفتح قناة خاصة مع فريق الدعم.')).trim().slice(0, 900);
   const categoryId = String(option(interaction, 'category', '') || '');
   const supportRoleId = String(option(interaction, 'support_role', '') || '');
+  const logChannelId = String(option(interaction, 'logs_channel', '') || '');
 
   if (!title) throw new Error('اكتب عنواناً للوحة التذاكر.');
   if (categoryId && !/^\d{17,20}$/.test(categoryId)) throw new Error('اختر فئة قنوات صحيحة.');
   if (supportRoleId && !/^\d{17,20}$/.test(supportRoleId)) throw new Error('اختر رتبة دعم صحيحة.');
+  if (logChannelId && !/^\d{17,20}$/.test(logChannelId)) throw new Error('اختر قناة سجلات صحيحة.');
 
-  if (categoryId || supportRoleId) {
-    const [channels, roles] = await Promise.all([
-      categoryId ? discordApi('/guilds/' + guildId + '/channels', botToken()) : Promise.resolve([]),
-      supportRoleId ? discordApi('/guilds/' + guildId + '/roles', botToken()) : Promise.resolve([])
-    ]);
-    if (categoryId && !channels.some(channel => channel.id === categoryId && channel.type === 4)) {
-      throw new Error('الفئة المحددة غير موجودة في هذا السيرفر.');
-    }
-    if (supportRoleId && !roles.some(role => role.id === supportRoleId)) {
-      throw new Error('رتبة الدعم المحددة غير موجودة في هذا السيرفر.');
-    }
+  const token = botToken();
+  const channels = await discordApi('/guilds/' + guildId + '/channels', token);
+  const roles = supportRoleId
+    ? await discordApi('/guilds/' + guildId + '/roles', token)
+    : [];
+  if (categoryId && !channels.some(channel => channel.id === categoryId && channel.type === 4)) {
+    throw new Error('الفئة المحددة غير موجودة في هذا السيرفر.');
+  }
+  if (logChannelId && !channels.some(channel => channel.id === logChannelId && [0, 5].includes(channel.type))) {
+    throw new Error('قناة السجلات يجب أن تكون قناة نصية موجودة في السيرفر.');
+  }
+  if (supportRoleId && !roles.some(role => role.id === supportRoleId)) {
+    throw new Error('رتبة الدعم المحددة غير موجودة في هذا السيرفر.');
   }
 
-  const customId = 'aq:t:open:' + (categoryId || '0') + ':' + (supportRoleId || '0');
-  if (customId.length > 100) throw new Error('إعدادات لوحة التذاكر أطول من الحد المسموح.');
-  const posted = await discordApi('/channels/' + channelId + '/messages', botToken(), {
+  const customId = ticketConfigId(categoryId, supportRoleId, logChannelId);
+  const posted = await discordApi('/channels/' + channelId + '/messages', token, {
     method: 'POST',
     body: {
-      content: '🎫 **' + title + '**\n' + description + '\n\nاضغط **فتح تذكرة** لفتح قناة خاصة لا يراها إلا أنت وفريق الدعم.',
+      content: '🎫 **' + title + '**\n' + description +
+        '\n\n**طريقة فتح التذكرة**\n1. اختر نوع الطلب.\n2. اكتب عنوان الطلب والتفاصيل.\n3. ستُنشأ لك قناة خاصة لا يراها إلا أنت وفريق الدعم.',
       components: [{
         type: 1,
-        components: [{ type: 2, style: 1, label: 'فتح تذكرة', emoji: { name: '🎫' }, custom_id: customId }]
+        components: [{
+          type: 3,
+          custom_id: customId,
+          placeholder: 'اختر نوع التذكرة...',
+          min_values: 1,
+          max_values: 1,
+          options: [
+            { label: 'استفسار عام', value: 'general', description: 'للاستفسارات والأسئلة العامة', emoji: { name: '💬' } },
+            { label: 'مشكلة تقنية', value: 'technical', description: 'للمشاكل الفنية والتقنية', emoji: { name: '🛠️' } },
+            { label: 'الشراء والفواتير', value: 'billing', description: 'للطلبات والمدفوعات والفواتير', emoji: { name: '🧾' } },
+            { label: 'شكوى أو بلاغ', value: 'complaint', description: 'للشكاوى والبلاغات', emoji: { name: '⚠️' } },
+            { label: 'طلب آخر', value: 'other', description: 'لأي طلب لا يناسب التصنيفات الأخرى', emoji: { name: '📩' } }
+          ]
+        }]
       }],
       allowed_mentions: { parse: [] }
     }
   });
-  return 'تم نشر لوحة التذاكر بنجاح. رقم الرسالة: ' + posted.id +
-    (categoryId ? '\nسيتم وضع التذاكر داخل الفئة المحددة.' : '\nسيتم إنشاء التذاكر بدون فئة محددة.') +
-    (supportRoleId ? '\nتم ربط رتبة فريق الدعم.' : '\nلم يتم تحديد رتبة دعم، ويمكن للإدارة متابعة التذاكر.');
+  return 'تم نشر لوحة التذاكر الاحترافية.\nرقم الرسالة: ' + posted.id +
+    '\nالتصنيفات: 5\n' +
+    (categoryId ? 'فئة القنوات: تم ربطها.\n' : 'فئة القنوات: غير محددة.\n') +
+    (supportRoleId ? 'رتبة الدعم: تم ربطها.\n' : 'رتبة الدعم: الإدارة فقط.\n') +
+    (logChannelId ? 'سجلات المحادثات: مفعلة.' : 'سجلات المحادثات: لم يتم تحديد قناة لها.');
 }
 
-async function openTicket(interaction, categoryId, supportRoleId) {
+function modalField(interaction, customId) {
+  for (const row of interaction.data?.components || []) {
+    for (const component of row.components || []) {
+      if (component.custom_id === customId) return String(component.value || '').trim();
+    }
+  }
+  return '';
+}
+
+function ticketModal(categoryId, supportRoleId, logChannelId, type) {
+  const customId = 'aq:t:submit:' + (categoryId || '0') + ':' +
+    (supportRoleId || '0') + ':' + (logChannelId || '0') + ':' + type;
+  if (customId.length > 100) throw new Error('إعدادات نموذج التذكرة أطول من الحد المسموح.');
+  return {
+    type: 9,
+    data: {
+      custom_id: customId,
+      title: 'فتح تذكرة جديدة',
+      components: [
+        {
+          type: 1,
+          components: [{
+            type: 4,
+            custom_id: 'subject',
+            label: 'عنوان الطلب',
+            style: 1,
+            min_length: 3,
+            max_length: 100,
+            placeholder: 'اكتب عنواناً مختصراً لطلبك',
+            required: true
+          }]
+        },
+        {
+          type: 1,
+          components: [{
+            type: 4,
+            custom_id: 'details',
+            label: 'اشرح المشكلة أو طلبك بالتفصيل',
+            style: 2,
+            min_length: 10,
+            max_length: 1500,
+            placeholder: 'أضف كل المعلومات التي يحتاجها فريق الدعم...',
+            required: true
+          }]
+        }
+      ]
+    }
+  };
+}
+
+async function openTicket(interaction, categoryId, supportRoleId, logChannelId, type, subject, details) {
   const guildId = guildIdOf(interaction);
   const userId = ticketActorId(interaction);
   if (!/^\d{17,20}$/.test(userId)) throw new Error('تعذر تحديد حسابك في Discord.');
   const token = botToken();
+  const cleanSubject = String(subject || 'طلب دعم').trim().slice(0, 100);
+  const cleanDetails = String(details || 'لم تتم إضافة تفاصيل.').trim().slice(0, 1500);
+  const category = TICKET_TYPES[type] || TICKET_TYPES.general;
   const channels = await discordApi('/guilds/' + guildId + '/channels', token);
   const active = channels.find(channel => {
     const ticket = parseTicketTopic(channel.topic);
@@ -592,12 +696,11 @@ async function openTicket(interaction, categoryId, supportRoleId) {
   });
   if (active) return 'لديك تذكرة مفتوحة بالفعل: <#' + active.id + '>';
 
-  const everyone = PERM.VIEW_CHANNEL;
   const memberPermissions = PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES |
     PERM.READ_MESSAGE_HISTORY | 16384n | 32768n;
   const botPermissions = memberPermissions | PERM.MANAGE_CHANNELS;
   const overwrites = [
-    { id: guildId, type: 0, allow: '0', deny: String(everyone) },
+    { id: guildId, type: 0, allow: '0', deny: String(PERM.VIEW_CHANNEL) },
     { id: userId, type: 1, allow: String(memberPermissions), deny: '0' }
   ];
   if (supportRoleId) {
@@ -607,36 +710,51 @@ async function openTicket(interaction, categoryId, supportRoleId) {
     overwrites.push({ id: String(interaction.application_id), type: 1, allow: String(botPermissions), deny: '0' });
   }
 
+  const name = ('ticket-' + category.prefix + '-' + ticketUserName(interaction)).slice(0, 95);
+  const ticket = {
+    ownerId: userId,
+    supportRoleId: supportRoleId || '',
+    logChannelId: logChannelId || '',
+    type,
+    claimedBy: '',
+    status: 'open'
+  };
   const body = {
-    name: 'ticket-' + ticketUserName(interaction),
+    name,
     type: 0,
-    topic: 'aq-ticket:' + userId + ':' + (supportRoleId || '0') + ':open',
+    topic: ticketTopic(ticket),
     permission_overwrites: overwrites
   };
   if (categoryId) body.parent_id = categoryId;
+  const channel = await discordApi('/guilds/' + guildId + '/channels', token, { method: 'POST', body });
 
-  const channel = await discordApi('/guilds/' + guildId + '/channels', token, {
-    method: 'POST',
-    body
-  });
   const welcome = [
-    '🎫 **تم فتح تذكرتك**',
-    'أهلاً بك <@' + userId + '>، اكتب تفاصيل طلبك هنا وسيصلك فريق الدعم.',
+    '🎫 **' + category.label + ' | تذكرة جديدة**',
+    'مرحباً <@' + userId + '>، تم فتح تذكرتك بنجاح.',
+    '',
+    '**عنوان الطلب:** ' + cleanSubject,
+    '**التفاصيل:**',
+    cleanDetails,
+    '',
     supportRoleId ? 'فريق الدعم: <@&' + supportRoleId + '>' : 'سيقوم أحد أعضاء الإدارة بمتابعة طلبك.',
-    'عند الانتهاء اضغط زر إغلاق التذكرة أدناه.'
+    'يمكنك إغلاق التذكرة عند انتهاء طلبك. ويمكن لفريق الدعم استلامها.'
   ].join('\n');
+
   await discordApi('/channels/' + channel.id + '/messages', token, {
     method: 'POST',
     body: {
       content: welcome,
       components: [{
         type: 1,
-        components: [{ type: 2, style: 4, label: 'إغلاق التذكرة', emoji: { name: '🔒' }, custom_id: 'aq:t:close' }]
+        components: [
+          { type: 2, style: 3, label: 'استلام التذكرة', emoji: { name: '🙋' }, custom_id: 'aq:t:claim' },
+          { type: 2, style: 4, label: 'إغلاق التذكرة', emoji: { name: '🔒' }, custom_id: 'aq:t:close' }
+        ]
       }],
-      allowed_mentions: { users: [userId], roles: [] }
+      allowed_mentions: { users: [userId], roles: supportRoleId ? [supportRoleId] : [] }
     }
   });
-  return 'تم فتح تذكرتك: <#' + channel.id + '>';
+  return 'تم فتح تذكرتك: <#' + channel.id + '>\nالتصنيف: ' + category.label;
 }
 
 async function getTicketChannel(channelId, token) {
@@ -646,44 +764,159 @@ async function getTicketChannel(channelId, token) {
   return { channel, ticket };
 }
 
-async function closeTicket(channelId, interaction) {
+async function fetchTicketTranscript(channelId, token) {
+  const messages = [];
+  let before = '';
+  for (let page = 0; page < 5; page++) {
+    const query = '?limit=100' + (before ? '&before=' + encodeURIComponent(before) : '');
+    const batch = await discordApi('/channels/' + channelId + '/messages' + query, token);
+    if (!Array.isArray(batch) || !batch.length) break;
+    messages.push(...batch);
+    before = batch[batch.length - 1].id;
+    if (batch.length < 100) break;
+  }
+  messages.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  const lines = ['AQAR TICKET TRANSCRIPT', 'Channel: ' + channelId, 'Messages exported: ' + messages.length, ''];
+  for (const message of messages) {
+    const author = message.author?.global_name || message.author?.username || 'Unknown';
+    lines.push('[' + String(message.timestamp || '') + '] ' + author + ' (' + String(message.author?.id || '') + '):');
+    if (message.content) lines.push(String(message.content));
+    for (const attachment of message.attachments || []) lines.push('[Attachment] ' + (attachment.url || attachment.filename || 'file'));
+    for (const embed of message.embeds || []) {
+      if (embed.title) lines.push('[Embed] ' + embed.title);
+      if (embed.description) lines.push(String(embed.description).slice(0, 1000));
+    }
+    lines.push('');
+  }
+  return { messages, text: lines.join('\n').slice(0, 900000) };
+}
+
+async function uploadTicketTranscript(logChannelId, channel, ticket, transcript, token) {
+  if (!logChannelId) return false;
+  const category = TICKET_TYPES[ticket.type] || TICKET_TYPES.general;
+  const form = new FormData();
+  form.set('payload_json', JSON.stringify({
+    content: '📁 **أرشيف تذكرة مغلقة**\n' +
+      'القناة: #' + channel.name + '\n' +
+      'صاحب التذكرة: <@' + ticket.ownerId + '>\n' +
+      'التصنيف: ' + category.label + '\n' +
+      'عدد الرسائل المصدّرة: ' + transcript.messages.length,
+    allowed_mentions: { parse: [] }
+  }));
+  form.set('files[0]', new Blob([transcript.text], { type: 'text/plain;charset=utf-8' }),
+    'ticket-' + channel.id + '-transcript.txt');
+  const response = await fetch(DISCORD_API + '/channels/' + logChannelId + '/messages', {
+    method: 'POST',
+    headers: { Authorization: 'Bot ' + token },
+    body: form
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    throw new Error(data.message || 'تعذر رفع ملف المحادثة إلى قناة السجلات.');
+  }
+  return true;
+}
+
+async function closeTicket(channelId, interaction, reason) {
   const token = botToken();
   const { channel, ticket } = await getTicketChannel(channelId, token);
   if (ticket.status === 'closed') throw new Error('هذه التذكرة مغلقة بالفعل.');
   requireTicketManager(interaction, ticket);
 
-  const ownerPermissions = PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES;
+  const closeReason = String(reason || 'لم يتم تحديد سبب.').trim().slice(0, 500);
+  await discordApi('/channels/' + channelId + '/messages', token, {
+    method: 'POST',
+    body: {
+      content: '🔒 **جاري إغلاق التذكرة**\nبواسطة: <@' + ticketActorId(interaction) + '>\nالسبب: ' + closeReason,
+      allowed_mentions: { parse: [] }
+    }
+  });
+
+  let transcriptNote = '';
+  if (ticket.logChannelId) {
+    try {
+      const transcript = await fetchTicketTranscript(channelId, token);
+      await uploadTicketTranscript(ticket.logChannelId, channel, ticket, transcript, token);
+      transcriptNote = '\nتم إرسال ملف المحادثة إلى قناة السجلات.';
+    } catch (error) {
+      transcriptNote = '\nتعذر تصدير ملف المحادثة: ' + String(error?.message || 'خطأ غير معروف').slice(0, 250);
+    }
+  } else {
+    transcriptNote = '\nلم يتم تحديد قناة سجلات، وتم الاحتفاظ بالقناة للقراءة فقط.';
+  }
+
   await discordApi('/channels/' + channelId + '/permissions/' + ticket.ownerId, token, {
     method: 'PUT',
-    body: { type: 1, allow: '0', deny: String(ownerPermissions) }
+    body: { type: 1, allow: '0', deny: String(PERM.SEND_MESSAGES) }
   });
   const closedName = ('closed-' + String(channel.name || 'ticket').replace(/^closed-/, '')).slice(0, 100);
+  ticket.status = 'closed';
   await discordApi('/channels/' + channelId, token, {
     method: 'PATCH',
-    body: {
-      name: closedName,
-      topic: 'aq-ticket:' + ticket.ownerId + ':' + (ticket.supportRoleId || '0') + ':closed'
-    }
+    body: { name: closedName, topic: ticketTopic(ticket, 'closed') }
+  });
+  return 'تم إغلاق التذكرة وأرشفتها دون حذف المحادثة.' + transcriptNote;
+}
+
+async function claimTicket(channelId, interaction) {
+  const token = botToken();
+  const { channel, ticket } = await getTicketChannel(channelId, token);
+  if (ticket.status !== 'open') throw new Error('لا يمكن استلام تذكرة مغلقة.');
+  if (!isTicketStaff(interaction, ticket)) throw new Error('استلام التذاكر مخصص لفريق الدعم والإدارة.');
+  const userId = ticketActorId(interaction);
+  if (ticket.claimedBy && ticket.claimedBy !== userId) {
+    throw new Error('تم استلام هذه التذكرة مسبقاً بواسطة <@' + ticket.claimedBy + '>.');
+  }
+  if (ticket.claimedBy === userId) return 'هذه التذكرة مسجلة باسمك بالفعل.';
+  ticket.claimedBy = userId;
+  await discordApi('/channels/' + channelId, token, {
+    method: 'PATCH',
+    body: { topic: ticketTopic(ticket) }
   });
   await discordApi('/channels/' + channelId + '/messages', token, {
     method: 'POST',
     body: {
-      content: '🔒 تم إغلاق التذكرة بواسطة <@' + ticketActorId(interaction) + '>. أصبحت القناة للقراءة فقط لفريق الدعم.',
+      content: '🙋 تم استلام التذكرة بواسطة <@' + userId + '>.',
       allowed_mentions: { parse: [] }
     }
   });
-  return 'تم إغلاق التذكرة وأرشفتها. لم يتم حذف المحادثة.';
+  return 'تم استلام التذكرة بنجاح.';
+}
+
+async function reopenTicket(channelId, interaction) {
+  const token = botToken();
+  const { channel, ticket } = await getTicketChannel(channelId, token);
+  if (ticket.status !== 'closed') throw new Error('هذه التذكرة مفتوحة بالفعل.');
+  requireTicketManager(interaction, ticket);
+  await discordApi('/channels/' + channelId + '/permissions/' + ticket.ownerId, token, {
+    method: 'PUT',
+    body: { type: 1, allow: String(PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES | PERM.READ_MESSAGE_HISTORY), deny: '0' }
+  });
+  ticket.status = 'open';
+  await discordApi('/channels/' + channelId, token, {
+    method: 'PATCH',
+    body: {
+      name: String(channel.name || '').replace(/^closed-/, '').slice(0, 100),
+      topic: ticketTopic(ticket, 'open')
+    }
+  });
+  await discordApi('/channels/' + channelId + '/messages', token, {
+    method: 'POST',
+    body: { content: '🔓 تمت إعادة فتح التذكرة بواسطة <@' + ticketActorId(interaction) + '>.', allowed_mentions: { parse: [] } }
+  });
+  return 'تمت إعادة فتح التذكرة.';
 }
 
 async function changeTicketMember(channelId, targetUserId, interaction, add) {
   if (!/^\d{17,20}$/.test(String(targetUserId || ''))) throw new Error('اختر عضواً صحيحاً.');
   const token = botToken();
-  const { channel, ticket } = await getTicketChannel(channelId, token);
+  const { ticket } = await getTicketChannel(channelId, token);
   if (ticket.status !== 'open') throw new Error('لا يمكن تعديل أعضاء تذكرة مغلقة.');
   requireTicketManager(interaction, ticket);
-  if (!add && String(targetUserId) === ticket.ownerId) {
-    throw new Error('لا يمكن إزالة صاحب التذكرة. استخدم زر الإغلاق بدلاً من ذلك.');
-  }
+  if (!add && String(targetUserId) === ticket.ownerId) throw new Error('لا يمكن إزالة صاحب التذكرة.');
+  if (add && String(targetUserId) === ticket.ownerId) throw new Error('هذا العضو هو صاحب التذكرة بالفعل.');
   if (add) {
     const perms = PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES | PERM.READ_MESSAGE_HISTORY | 16384n | 32768n;
     await discordApi('/channels/' + channelId + '/permissions/' + targetUserId, token, {
@@ -696,20 +929,70 @@ async function changeTicketMember(channelId, targetUserId, interaction, add) {
   return 'تمت إزالة <@' + targetUserId + '> من التذكرة.';
 }
 
+async function handleTicketModalSubmit(interaction, res) {
+  const customId = String(interaction.data?.custom_id || '');
+  const match = customId.match(/^aq:t:submit:(\d{17,20}|0):(\d{17,20}|0):(\d{17,20}|0):(general|technical|billing|complaint|other)$/);
+  if (!match) return res.status(200).json({ type: 4, data: { content: 'نموذج التذكرة غير معروف أو انتهت صلاحيته.', flags: 64 } });
+  const subject = modalField(interaction, 'subject');
+  const details = modalField(interaction, 'details');
+  if (subject.length < 3 || details.length < 10) {
+    return res.status(200).json({ type: 4, data: { content: 'اكتب عنواناً من 3 أحرف وتفاصيل من 10 أحرف على الأقل.', flags: 64 } });
+  }
+
+  const categoryId = match[1] === '0' ? '' : match[1];
+  const supportRoleId = match[2] === '0' ? '' : match[2];
+  const logChannelId = match[3] === '0' ? '' : match[3];
+  res.status(200).json({ type: 5, data: { flags: 64 } });
+  try {
+    const result = await openTicket(interaction, categoryId, supportRoleId, logChannelId, match[4], subject, details);
+    await followup(process.env.DISCORD_APPLICATION_ID || interaction.application_id, interaction.token, result);
+  } catch (error) {
+    try {
+      await followup(process.env.DISCORD_APPLICATION_ID || interaction.application_id, interaction.token,
+        'تعذر فتح التذكرة: ' + String(error?.message || 'خطأ غير معروف').slice(0, 900));
+    } catch (followupError) {
+      console.error('Ticket modal follow-up failed:', followupError?.message || followupError);
+    }
+  }
+}
+
 async function handleTicketComponent(interaction, res) {
   const customId = String(interaction.data?.custom_id || '');
   const applicationId = process.env.DISCORD_APPLICATION_ID || interaction.application_id;
-  const openMatch = customId.match(/^aq:t:open:(\d{17,20}|0):(\d{17,20}|0)$/);
+  const selectMatch = customId.match(/^aq:t:select:(\d{17,20}|0):(\d{17,20}|0):(\d{17,20}|0)$/);
+  if (selectMatch) {
+    const type = String(interaction.data?.values?.[0] || '');
+    if (!TICKET_TYPES[type]) {
+      return res.status(200).json({ type: 4, data: { content: 'اختر تصنيفاً صحيحاً للتذكرة.', flags: 64 } });
+    }
+    return res.status(200).json(ticketModal(
+      selectMatch[1] === '0' ? '' : selectMatch[1],
+      selectMatch[2] === '0' ? '' : selectMatch[2],
+      selectMatch[3] === '0' ? '' : selectMatch[3],
+      type
+    ));
+  }
+
+  const legacyOpen = customId.match(/^aq:t:open:(\d{17,20}|0):(\d{17,20}|0)$/);
   const isClose = customId === 'aq:t:close';
-  if (!openMatch && !isClose) {
+  const isClaim = customId === 'aq:t:claim';
+  if (!legacyOpen && !isClose && !isClaim) {
     return res.status(200).json({ type: 4, data: { content: 'زر التذكرة غير معروف أو انتهت صلاحيته.', flags: 64 } });
   }
 
   res.status(200).json({ type: 5, data: { flags: 64 } });
   try {
-    const result = openMatch
-      ? await openTicket(interaction, openMatch[1] === '0' ? '' : openMatch[1], openMatch[2] === '0' ? '' : openMatch[2])
-      : await closeTicket(String(interaction.channel_id || ''), interaction);
+    let result;
+    if (legacyOpen) {
+      result = await openTicket(interaction,
+        legacyOpen[1] === '0' ? '' : legacyOpen[1],
+        legacyOpen[2] === '0' ? '' : legacyOpen[2],
+        '', 'general', 'طلب دعم', 'تم فتح التذكرة من اللوحة القديمة.');
+    } else if (isClaim) {
+      result = await claimTicket(String(interaction.channel_id || ''), interaction);
+    } else {
+      result = await closeTicket(String(interaction.channel_id || ''), interaction, '');
+    }
     await followup(applicationId, interaction.token, result);
   } catch (error) {
     try {
