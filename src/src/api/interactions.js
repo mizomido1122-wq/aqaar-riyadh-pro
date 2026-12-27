@@ -792,6 +792,7 @@ async function runLocalCommand(interaction, commandName) {
       return [
         '**أوامر AQAR Discord**',
         '/server-info معلومات السيرفر',
+        '/survey-create title questions multiple إنشاء استبيان تفاعلي حتى 4 أسئلة بخيارات وزر التالي',
         '/member-info user معلومات عضو ورتبه',
         '/announce message إعلان في القناة الحالية (إدارة السيرفر)',
         '/poll question option_a option_b تصويت بخيارين',
@@ -957,10 +958,10 @@ async function createSurvey(guildId, channelId, interaction, token) {
   const rawQuestions = String(option(interaction, 'questions', '')).trim();
   const multiple = Boolean(option(interaction, 'multiple', false));
 
-  const questions = rawQuestions.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map((line, index) => {
+  const questions = rawQuestions.split(/\s*;;\s*|\r?\n/).map(line => line.trim()).filter(Boolean).map((line, index) => {
     const parts = line.split('|').map(part => part.trim()).filter(Boolean);
     if (parts.length < 3) {
-      throw new Error('السطر ' + (index + 1) + ' غير مكتمل. اكتب: السؤال | الخيار الأول | الخيار الثاني');
+      throw new Error('السؤال ' + (index + 1) + ' غير مكتمل. اكتب: السؤال | الخيار الأول | الخيار الثاني');
     }
     if (parts.length > 26) throw new Error('السؤال ' + (index + 1) + ' يحتوي خيارات كثيرة. الحد الأقصى 25.');
     const question = parts.shift().slice(0, 250);
@@ -1032,7 +1033,7 @@ async function handleSurveyComponent(interaction, res) {
       return res.status(200).json({
         type: 7,
         data: {
-          content: surveyText(survey, step) + '\n\n<badge-placeholder>',
+          content: surveyText(survey, step) + '\n\n<:white_check_mark:> تم حفظ اختيارك، اضغط التالي للمتابعة.',
           components: surveyComponents(survey, step, userId),
           allowed_mentions: { parse: [] }
         }
