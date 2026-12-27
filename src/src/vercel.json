@@ -43,10 +43,6 @@
     {
       "source": "/__legacy-dashboard.html",
       "destination": "/api/portal"
-    },
-    {
-      "source": "/dashboard.html",
-      "destination": "/dashboard.html"
     }
   ]
 }
