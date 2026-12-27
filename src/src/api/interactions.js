@@ -596,7 +596,7 @@ async function renameServer(guildId, name, token, interaction) {
   return 'تم تغيير اسم السيرفر إلى **' + guild.name + '**.';
 }
 
-async async function createTextChannel(guildId, name, topic, token, interaction) {
+async function createTextChannel(guildId, name, topic, token, interaction) {
   requireActor(interaction, PERM.MANAGE_CHANNELS, 'تحتاج صلاحية Manage Channels لإنشاء قناة.');
   requireBot(interaction, PERM.MANAGE_CHANNELS, 'البوت يحتاج صلاحية Manage Channels لإنشاء قناة.');
   const cleanName = String(name || '').trim().replace(/\s+/g, '-').slice(0, 90);
@@ -609,7 +609,7 @@ async async function createTextChannel(guildId, name, topic, token, interaction)
   return 'تم إنشاء القناة <#' + channel.id + '> بنجاح.';
 }
 
-async async function createSafeRole(guildId, name, token, interaction) {
+async function createSafeRole(guildId, name, token, interaction) {
   requireActor(interaction, PERM.MANAGE_ROLES, 'تحتاج صلاحية Manage Roles لإنشاء رتبة.');
   requireBot(interaction, PERM.MANAGE_ROLES, 'البوت يحتاج صلاحية Manage Roles لإنشاء رتبة.');
   const cleanName = String(name || '').trim().slice(0, 100);
