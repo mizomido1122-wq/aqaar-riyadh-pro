@@ -178,6 +178,12 @@ const commands = [
     ]
   },
   {
+    name: 'admin', description: 'مدير السيرفر الذكي: نفّذ مهام الإدارة المدعومة باللغة العربية',
+    options: [
+      { type: 3, name: 'task', description: 'اكتب المطلوب من مدير السيرفر', required: true, max_length: 1500 }
+    ]
+  },
+  {
     name: 'ask',
     description: 'اسأل المساعد الذكي أو اطلب تنفيذ إجراء داخل السيرفر',
     options: [{ type: 3, name: 'question', description: 'اكتب سؤالك', required: true, max_length: 1500 }]
