@@ -55,7 +55,7 @@ const commands = [
   },
   {
     name: 'channel-lock', description: 'قفل أو فتح القناة النصية الحالية',
-    default_member_permissions: '16',
+    default_member_permissions: '268435472',
     options: [{ type: 5, name: 'locked', description: 'فعّل لقفل القناة، وأوقف لفتحها', required: true }]
   },
   {
