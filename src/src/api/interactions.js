@@ -7,6 +7,7 @@ const DISCORD_API = 'https://discord.com/api/v10';
 const PERM = {
   ADMINISTRATOR: 8n,
   KICK_MEMBERS: 2n,
+  BAN_MEMBERS: 4n,
   MANAGE_CHANNELS: 16n,
   MANAGE_GUILD: 32n,
   ADD_REACTIONS: 64n,
@@ -15,6 +16,7 @@ const PERM = {
   MANAGE_MESSAGES: 8192n,
   READ_MESSAGE_HISTORY: 65536n,
   MANAGE_ROLES: 268435456n,
+  MANAGE_NICKNAMES: 134217728n,
   MODERATE_MEMBERS: 1099511627776n
 };
 
@@ -48,7 +50,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ban', 'unban', 'warn', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -465,6 +467,91 @@ async function kickMember(guildId, userId, reason, token, interaction) {
   return 'تم طرد العضو من السيرفر.';
 }
 
+
+async function banMember(guildId, userId, reason, deleteDays, token, interaction) {
+  requireActor(interaction, PERM.BAN_MEMBERS, 'تحتاج صلاحية Ban Members لحظر عضو.');
+  requireBot(interaction, PERM.BAN_MEMBERS, 'البوت يحتاج صلاحية Ban Members.');
+  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
+  const days = Number(deleteDays ?? 0);
+  if (!Number.isInteger(days) || days < 0 || days > 7) throw new Error('مدة حذف الرسائل يجب أن تكون بين 0 و7 أيام.');
+  const query = reason ? '?reason=' + encodeURIComponent(String(reason).slice(0, 400)) : '';
+  await discordApi('/guilds/' + guildId + '/bans/' + userId + query, token, {
+    method: 'PUT',
+    body: { delete_message_seconds: days * 86400 }
+  });
+  return 'تم حظر العضو من السيرفر.';
+}
+
+async function unbanMember(guildId, userId, reason, token, interaction) {
+  requireActor(interaction, PERM.BAN_MEMBERS, 'تحتاج صلاحية Ban Members لفك الحظر.');
+  requireBot(interaction, PERM.BAN_MEMBERS, 'البوت يحتاج صلاحية Ban Members.');
+  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اكتب Discord ID صحيحاً للعضو.');
+  const query = reason ? '?reason=' + encodeURIComponent(String(reason).slice(0, 400)) : '';
+  await discordApi('/guilds/' + guildId + '/bans/' + userId + query, token, { method: 'DELETE' });
+  return 'تم فك الحظر عن العضو.';
+}
+
+async function changeMemberRole(guildId, userId, roleId, token, interaction, add) {
+  requireActor(interaction, PERM.MANAGE_ROLES, 'تحتاج صلاحية Manage Roles لإدارة رتب الأعضاء.');
+  requireBot(interaction, PERM.MANAGE_ROLES, 'البوت يحتاج صلاحية Manage Roles لإدارة الرتب.');
+  if (!/^\d{17,20}$/.test(String(userId || '')) || !/^\d{17,20}$/.test(String(roleId || ''))) {
+    throw new Error('اختر عضواً ورتبة صحيحين.');
+  }
+  const roles = await discordApi('/guilds/' + guildId + '/roles', token);
+  const role = roles.find(item => item.id === roleId);
+  if (!role || role.id === guildId || role.managed) throw new Error('الرتبة غير موجودة أو يديرها تكامل آخر.');
+  await discordApi('/guilds/' + guildId + '/members/' + userId + '/roles/' + roleId, token, {
+    method: add ? 'PUT' : 'DELETE'
+  });
+  return add
+    ? 'تمت إضافة الرتبة **' + role.name + '** إلى العضو.'
+    : 'تمت إزالة الرتبة **' + role.name + '** من العضو.';
+}
+
+async function changeMemberNickname(guildId, userId, nickname, token, interaction) {
+  requireActor(interaction, PERM.MANAGE_NICKNAMES, 'تحتاج صلاحية Manage Nicknames لتغيير الألقاب.');
+  requireBot(interaction, PERM.MANAGE_NICKNAMES, 'البوت يحتاج صلاحية Manage Nicknames.');
+  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
+  const clean = nickname === null || nickname === undefined || String(nickname).trim() === ''
+    ? null
+    : String(nickname).trim().slice(0, 32);
+  await discordApi('/guilds/' + guildId + '/members/' + userId, token, {
+    method: 'PATCH',
+    body: { nick: clean }
+  });
+  return clean ? 'تم تغيير لقب العضو إلى **' + clean + '**.' : 'تمت إعادة لقب العضو إلى اسمه الأصلي.';
+}
+
+async function warnMember(userId, reason, token, interaction) {
+  requireActor(interaction, PERM.MODERATE_MEMBERS, 'تحتاج صلاحية Moderate Members لإرسال تحذير إداري.');
+  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
+  const cleanReason = String(reason || '').trim().slice(0, 800);
+  if (cleanReason.length < 2) throw new Error('اكتب سبب التحذير.');
+  const dm = await discordApi('/users/@me/channels', token, {
+    method: 'POST',
+    body: { recipient_id: userId }
+  });
+  await discordApi('/channels/' + dm.id + '/messages', token, {
+    method: 'POST',
+    body: {
+      content: '⚠️ **تنبيه إداري من سيرفر ' + String(interaction.guild?.name || 'السيرفر') + '**\nالسبب: ' + cleanReason,
+      allowed_mentions: { parse: [] }
+    }
+  });
+  return 'تم إرسال التحذير الخاص إلى العضو.';
+}
+
+async function renameServer(guildId, name, token, interaction) {
+  requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج صلاحية Manage Server لتغيير اسم السيرفر.');
+  requireBot(interaction, PERM.MANAGE_GUILD, 'البوت يحتاج صلاحية Manage Server لتغيير اسم السيرفر.');
+  const cleanName = String(name || '').trim().slice(0, 100);
+  if (cleanName.length < 2) throw new Error('اسم السيرفر يجب أن يحتوي على حرفين على الأقل.');
+  const guild = await discordApi('/guilds/' + guildId, token, {
+    method: 'PATCH',
+    body: { name: cleanName }
+  });
+  return 'تم تغيير اسم السيرفر إلى **' + guild.name + '**.';
+}
 
 async function createTextChannel(guildId, name, topic, token, interaction) {
   requireActor(interaction, PERM.MANAGE_CHANNELS, 'تحتاج صلاحية Manage Channels لإنشاء قناة.');
@@ -1134,6 +1221,67 @@ async function askAI(question, context) {
         }
       }
     }
+    {
+      type: 'function',
+      function: {
+        name: 'add_role_to_member',
+        description: 'إضافة رتبة موجودة إلى عضو محدد عند طلب المستخدم ذلك بوضوح.',
+        parameters: {
+          type: 'object',
+          properties: {
+            user_id: { type: 'string', description: 'معرّف عضو Discord' },
+            role_id: { type: 'string', description: 'معرّف الرتبة في السيرفر' }
+          },
+          required: ['user_id', 'role_id'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'remove_role_from_member',
+        description: 'إزالة رتبة موجودة من عضو محدد عند طلب المستخدم ذلك بوضوح.',
+        parameters: {
+          type: 'object',
+          properties: {
+            user_id: { type: 'string', description: 'معرّف عضو Discord' },
+            role_id: { type: 'string', description: 'معرّف الرتبة في السيرفر' }
+          },
+          required: ['user_id', 'role_id'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'change_member_nickname',
+        description: 'تغيير لقب عضو أو إعادة اسمه الأصلي إذا كان nickname فارغاً.',
+        parameters: {
+          type: 'object',
+          properties: {
+            user_id: { type: 'string', description: 'معرّف عضو Discord' },
+            nickname: { type: 'string', description: 'اللقب الجديد أو نص فارغ لإعادة الاسم الأصلي' }
+          },
+          required: ['user_id', 'nickname'],
+          additionalProperties: false
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'rename_server',
+        description: 'تغيير اسم السيرفر الحالي.',
+        parameters: {
+          type: 'object',
+          properties: { name: { type: 'string', description: 'اسم السيرفر الجديد' } },
+          required: ['name'],
+          additionalProperties: false
+        }
+      }
+    }
   ];
 
   const controller = new AbortController();
@@ -1149,7 +1297,7 @@ async function askAI(question, context) {
         messages: [
           {
             role: 'system',
-            content: 'أنت مساعد إدارة سيرفر Discord. افهم طلب المستخدم بلغته. إذا طلب إجراءً واضحاً داخل السيرفر فاستخدم أداة مناسبة واحدة فقط لتنفيذه فعلياً. لا تقل إنك نفذت شيئاً قبل أن تنجح الأداة. لا تنفذ الحذف أو الطرد أو المهلة أو أي إجراء تدميري من هذا المساعد؛ وجّه المستخدم إلى الأمر الصريح المخصص لذلك. إذا كان الطلب سؤالاً عادياً فأجب عنه دون أداة. لا تخترع بيانات أو نتائج. أجب بالعربية عند استخدام العربية.'
+            content: 'أنت مدير مساعد لسيرفر Discord. افهم طلب المستخدم بلغته. نفذ الإجراء الواضح فقط إذا كانت له أداة مناسبة، واستخدم أداة واحدة فقط في الطلب الواحد. لا تقل إنك نفذت شيئاً قبل نجاح الأداة. لا تحظر أو تطرد أو تعطي مهلة أو تحذف قنوات أو رسائل أو رتب من خلال المساعد؛ وجّه المستخدم إلى الأمر الإداري الصريح لهذه الإجراءات. يمكنك إنشاء القنوات والرتب الآمنة، ونشر الإعلانات والتصويت، وضبط القناة، وإدارة رتب الأعضاء وألقابهم وتغيير اسم السيرفر إذا كانت صلاحيات المنفذ والبوت تسمح. لا تخمن معرف عضو أو رتبة، واطلب المعرف أو استخدام الأمر المباشر عند نقصه. لا تخترع بيانات أو نتائج. أجب بالعربية عند استخدام العربية.'
           },
           { role: 'user', content: prompt }
         ],
@@ -1199,6 +1347,14 @@ async function askAI(question, context) {
       return setSlowmode(channelId, args.seconds, token, interaction);
     case 'create_questionnaire':
       return createQuestionnaire(guildId, channelId, String(args.title || ''), String(args.questions || ''), interaction);
+    case 'add_role_to_member':
+      return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_id || ''), token, interaction, true);
+    case 'remove_role_from_member':
+      return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_id || ''), token, interaction, false);
+    case 'change_member_nickname':
+      return changeMemberNickname(guildId, String(args.user_id || ''), String(args.nickname ?? ''), token, interaction);
+    case 'rename_server':
+      return renameServer(guildId, String(args.name || ''), token, interaction);
     default:
       throw new Error('هذا الإجراء غير متاح حالياً. استخدم /help لمعرفة الوظائف المدعومة.');
   }
@@ -1521,6 +1677,13 @@ async function runLocalCommand(interaction, commandName) {
         '/channel-lock locked قفل أو فتح القناة (إدارة القنوات والرتب)',
         '/timeout user minutes reason مهلة عضو (Moderate Members)',
         '/kick user reason طرد عضو (Kick Members)',
+        '/ban user reason delete_days حظر عضو مع خيار حذف رسائل حتى 7 أيام (Ban Members)',
+        '/unban user_id reason فك حظر عضو باستخدام معرّفه (Ban Members)',
+        '/warn user reason إرسال تحذير خاص إلى عضو (Moderate Members)',
+        '/role-add user role إعطاء عضو رتبة (Manage Roles)',
+        '/role-remove user role سحب رتبة من عضو (Manage Roles)',
+        '/nickname user nickname تغيير لقب عضو أو إعادة اسمه الأصلي (Manage Nicknames)',
+        '/server-rename name تغيير اسم السيرفر (Manage Server)',
         '/ask question اسأل المساعد أو اطلب منه تنفيذ إجراء مدعوم داخل السيرفر',
         '/questionnaire title questions إنشاء استبيان تفاعلي مثل شاشة الصورة',
         '/questionnaire-create title questions الاسم القديم للاستبيان',
@@ -1614,6 +1777,20 @@ async function runLocalCommand(interaction, commandName) {
         token,
         interaction
       );
+    case 'ban':
+      return banMember(guildId, String(option(interaction, 'user', '')), String(option(interaction, 'reason', '')), option(interaction, 'delete_days', 0), token, interaction);
+    case 'unban':
+      return unbanMember(guildId, String(option(interaction, 'user_id', '')), String(option(interaction, 'reason', '')), token, interaction);
+    case 'warn':
+      return warnMember(String(option(interaction, 'user', '')), String(option(interaction, 'reason', '')), token, interaction);
+    case 'role-add':
+      return changeMemberRole(guildId, String(option(interaction, 'user', '')), String(option(interaction, 'role', '')), token, interaction, true);
+    case 'role-remove':
+      return changeMemberRole(guildId, String(option(interaction, 'user', '')), String(option(interaction, 'role', '')), token, interaction, false);
+    case 'nickname':
+      return changeMemberNickname(guildId, String(option(interaction, 'user', '')), option(interaction, 'nickname', null), token, interaction);
+    case 'server-rename':
+      return renameServer(guildId, String(option(interaction, 'name', '')), token, interaction);
     default:
       throw new Error('هذا الأمر غير مدعوم في المحرك المحلي.');
   }
