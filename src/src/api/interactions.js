@@ -48,7 +48,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -1526,7 +1526,9 @@ async function runLocalCommand(interaction, commandName) {
         '/questionnaire-create title questions الاسم القديم للاستبيان',
         '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
         '/ticket-panel title description category support_role إنشاء لوحة تذاكر بأزرار وقنوات خاصة',
-        '/ticket-close إغلاق وأرشفة التذكرة الحالية',
+        '/ticket-close reason إغلاق وأرشفة التذكرة وتصدير المحادثة',
+        '/ticket-claim استلام التذكرة لفريق الدعم',
+        '/ticket-reopen إعادة فتح تذكرة مؤرشفة',
         '/ticket-add user إضافة عضو إلى التذكرة الحالية',
         '/ticket-remove user إزالة عضو من التذكرة الحالية',
         'صيغة الأسئلة: ما اللغة؟ | Arabic :: للتحدث بالعربية | English :: للتحدث بالإنجليزية ;; السؤال التالي | خيار 1 | خيار 2',
@@ -1569,7 +1571,11 @@ async function runLocalCommand(interaction, commandName) {
     case 'ticket-panel':
       return createTicketPanel(guildId, channelId, interaction);
     case 'ticket-close':
-      return closeTicket(channelId, interaction);
+      return closeTicket(channelId, interaction, String(option(interaction, 'reason', '')));
+    case 'ticket-claim':
+      return claimTicket(channelId, interaction);
+    case 'ticket-reopen':
+      return reopenTicket(channelId, interaction);
     case 'ticket-add':
       return changeTicketMember(channelId, String(option(interaction, 'user', '')), interaction, true);
     case 'ticket-remove':
@@ -1644,6 +1650,9 @@ async function handler(req, res) {
   catch { return res.status(400).json({ error: 'بيانات Discord غير صالحة.' }); }
 
   if (interaction.type === 1) return res.status(200).json({ type: 1 });
+  if (interaction.type === 5 && String(interaction.data?.custom_id || '').startsWith('aq:t:submit:')) {
+    return handleTicketModalSubmit(interaction, res);
+  }
   if (interaction.type === 3) {
     const customId = String(interaction.data?.custom_id || '');
     if (customId.startsWith('aq:q:')) return handleQuestionnaireComponent(interaction, res);
