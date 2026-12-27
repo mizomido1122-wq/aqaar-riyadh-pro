@@ -467,27 +467,28 @@ async function kickMember(guildId, userId, reason, token, interaction) {
 }
 
 
-function blobApi() {
+async function blobApi() {
   try {
-    const api = require('@vercel/blob');
+    const api = await import('@vercel/blob');
     if (!api || typeof api.get !== 'function' || typeof api.put !== 'function') throw new Error('missing blob methods');
     return api;
-  } catch {
+  } catch (error) {
+    console.error('Vercel Blob SDK unavailable:', error?.message || error);
     throw new Error('تخزين الاستبيانات غير جاهز. تحقق من ربط Vercel Blob بالمشروع.');
   }
 }
 
 async function readBlobJSON(path) {
-  const { get } = blobApi();
+  const { get } = await blobApi();
   const blob = await get(path, { access: 'private' });
-  if (!blob) return null;
+  if (!blob || blob.statusCode === 404) return null;
   const text = await new Response(blob.stream).text();
   try { return JSON.parse(text); }
   catch { throw new Error('تعذر قراءة بيانات الاستبيان المحفوظة.'); }
 }
 
 async function writeBlobJSON(path, value) {
-  const { put } = blobApi();
+  const { put } = await blobApi();
   await put(path, JSON.stringify(value), {
     access: 'private',
     addRandomSuffix: false,
@@ -725,7 +726,7 @@ async function questionnaireResults(guildId, surveyId, interaction) {
   requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج صلاحية Manage Server لعرض نتائج الاستبيان.');
   const survey = await readBlobJSON(surveyPath(surveyId));
   if (!survey || survey.guildId !== guildId) throw new Error('لم أجد هذا الاستبيان في السيرفر الحالي.');
-  const { list } = blobApi();
+  const { list } = await blobApi();
   if (typeof list !== 'function') throw new Error('خدمة قراءة النتائج غير متاحة حالياً.');
   const result = await list({ prefix: 'aq-questionnaire-responses/' + surveyId + '/', limit: 1000 });
   const responses = [];
