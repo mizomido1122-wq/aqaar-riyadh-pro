@@ -1033,7 +1033,7 @@ async function handleSurveyComponent(interaction, res) {
       return res.status(200).json({
         type: 7,
         data: {
-          content: surveyText(survey, step) + '\n\n<:white_check_mark:> تم حفظ اختيارك، اضغط التالي للمتابعة.',
+          content: surveyText(survey, step) + '\n\n✅ تم حفظ اختيارك، اضغط التالي للمتابعة.',
           components: surveyComponents(survey, step, userId),
           allowed_mentions: { parse: [] }
         }
