@@ -74,6 +74,26 @@ const commands = [
       { type: 6, name: 'user', description: 'العضو', required: true },
       { type: 3, name: 'reason', description: 'سبب الطرد', required: false, max_length: 400 }
     ]
+  },
+  {
+    name: 'ask',
+    description: 'اسأل المساعد الذكي داخل Discord',
+    options: [{ type: 3, name: 'question', description: 'اكتب سؤالك', required: true, max_length: 1500 }]
+  },
+  {
+    name: 'questionnaire-create',
+    description: 'إنشاء استبيان تفاعلي مثل شاشة الأسئلة المتتابعة',
+    default_member_permissions: '32',
+    options: [
+      { type: 3, name: 'title', description: 'عنوان الاستبيان', required: true, max_length: 90 },
+      { type: 3, name: 'questions', description: 'كل سؤال في سطر: السؤال | خيار 1 | خيار 2', required: true, max_length: 3000 }
+    ]
+  },
+  {
+    name: 'questionnaire-results',
+    description: 'عرض نتائج الاستبيان وعدد اختيارات كل خيار',
+    default_member_permissions: '32',
+    options: [{ type: 3, name: 'id', description: 'معرّف الاستبيان الذي أعطاه البوت عند إنشائه', required: true, max_length: 12 }]
   }
 ];
 
