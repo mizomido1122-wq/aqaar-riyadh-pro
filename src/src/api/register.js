@@ -95,17 +95,7 @@ const commands = [
     default_member_permissions: '32',
     options: [{ type: 3, name: 'id', description: 'معرّف الاستبيان الذي أعطاه البوت عند إنشائه', required: true, max_length: 12 }]
   }
-  ,
-  {
-    name: 'survey-create',
-    description: 'إنشاء استبيان تفاعلي من أسئلة وخيارات متعددة',
-    default_member_permissions: '2048',
-    options: [
-      { type: 3, name: 'title', description: 'عنوان الاستبيان', required: true, max_length: 100 },
-      { type: 3, name: 'questions', description: 'سؤال | خيار1 | خيار2 ثم ;; للسؤال التالي (حتى 4 أسئلة)', required: true, max_length: 1000 },
-      { type: 5, name: 'multiple', description: 'السماح باختيار أكثر من إجابة لكل سؤال', required: false }
-    ]
-  }
+
 ];
 
 function safeEqual(a, b) {
