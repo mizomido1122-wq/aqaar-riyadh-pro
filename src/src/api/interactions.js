@@ -504,7 +504,8 @@ function ticketActorId(interaction) {
 
 function canManageTicket(interaction, ticket) {
   if (ticketActorId(interaction) === ticket.ownerId) return true;
-  if (hasPermissions(actorPermissions(interaction), PERM.ADMINISTRATOR | PERM.MANAGE_CHANNELS)) return true;
+  if (hasPermissions(actorPermissions(interaction), PERM.MANAGE_CHANNELS) ||
+      hasPermissions(actorPermissions(interaction), PERM.MANAGE_GUILD)) return true;
   const roles = Array.isArray(interaction.member?.roles) ? interaction.member.roles.map(String) : [];
   return Boolean(ticket.supportRoleId && roles.includes(ticket.supportRoleId));
 }
