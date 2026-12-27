@@ -115,6 +115,62 @@ const commands = [
     ]
   },
   {
+    name: 'ban', description: 'حظر عضو من السيرفر مع خيار حذف رسائله السابقة',
+    default_member_permissions: '4',
+    options: [
+      { type: 6, name: 'user', description: 'العضو المراد حظره', required: true },
+      { type: 3, name: 'reason', description: 'سبب الحظر (اختياري)', required: false, max_length: 400 },
+      { type: 4, name: 'delete_days', description: 'حذف رسائل آخر 0 إلى 7 أيام', required: false, min_value: 0, max_value: 7 }
+    ]
+  },
+  {
+    name: 'unban', description: 'فك الحظر عن عضو باستخدام Discord ID',
+    default_member_permissions: '4',
+    options: [
+      { type: 3, name: 'user_id', description: 'معرّف العضو المحظور', required: true, min_length: 17, max_length: 20 },
+      { type: 3, name: 'reason', description: 'سبب فك الحظر (اختياري)', required: false, max_length: 400 }
+    ]
+  },
+  {
+    name: 'warn', description: 'إرسال تحذير خاص إلى عضو',
+    default_member_permissions: '1099511627776',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true },
+      { type: 3, name: 'reason', description: 'سبب التحذير', required: true, min_length: 2, max_length: 800 }
+    ]
+  },
+  {
+    name: 'role-add', description: 'إضافة رتبة موجودة إلى عضو',
+    default_member_permissions: '268435456',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true },
+      { type: 8, name: 'role', description: 'الرتبة', required: true }
+    ]
+  },
+  {
+    name: 'role-remove', description: 'إزالة رتبة من عضو',
+    default_member_permissions: '268435456',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true },
+      { type: 8, name: 'role', description: 'الرتبة', required: true }
+    ]
+  },
+  {
+    name: 'nickname', description: 'تغيير لقب عضو أو إعادة اسمه الأصلي',
+    default_member_permissions: '134217728',
+    options: [
+      { type: 6, name: 'user', description: 'العضو', required: true },
+      { type: 3, name: 'nickname', description: 'اللقب الجديد، اتركه فارغاً لإعادة الاسم الأصلي', required: false, max_length: 32 }
+    ]
+  },
+  {
+    name: 'server-rename', description: 'تغيير اسم السيرفر الحالي',
+    default_member_permissions: '32',
+    options: [
+      { type: 3, name: 'name', description: 'اسم السيرفر الجديد', required: true, min_length: 2, max_length: 100 }
+    ]
+  },
+  {
     name: 'ask',
     description: 'اسأل المساعد الذكي أو اطلب تنفيذ إجراء داخل السيرفر',
     options: [{ type: 3, name: 'question', description: 'اكتب سؤالك', required: true, max_length: 1500 }]
