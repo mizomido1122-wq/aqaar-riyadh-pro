@@ -17,6 +17,8 @@ const PERM = {
   READ_MESSAGE_HISTORY: 65536n,
   MANAGE_ROLES: 268435456n,
   MANAGE_NICKNAMES: 134217728n,
+  EMBED_LINKS: 16384n,
+  ATTACH_FILES: 32768n,
   MODERATE_MEMBERS: 1099511627776n
 };
 
@@ -50,7 +52,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'do', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -594,7 +596,7 @@ async function renameServer(guildId, name, token, interaction) {
   return 'تم تغيير اسم السيرفر إلى **' + guild.name + '**.';
 }
 
-async function createTextChannel(guildId, name, topic, token, interaction) {
+async async function createTextChannel(guildId, name, topic, token, interaction) {
   requireActor(interaction, PERM.MANAGE_CHANNELS, 'تحتاج صلاحية Manage Channels لإنشاء قناة.');
   requireBot(interaction, PERM.MANAGE_CHANNELS, 'البوت يحتاج صلاحية Manage Channels لإنشاء قناة.');
   const cleanName = String(name || '').trim().replace(/\s+/g, '-').slice(0, 90);
@@ -607,7 +609,7 @@ async function createTextChannel(guildId, name, topic, token, interaction) {
   return 'تم إنشاء القناة <#' + channel.id + '> بنجاح.';
 }
 
-async function createSafeRole(guildId, name, token, interaction) {
+async async function createSafeRole(guildId, name, token, interaction) {
   requireActor(interaction, PERM.MANAGE_ROLES, 'تحتاج صلاحية Manage Roles لإنشاء رتبة.');
   requireBot(interaction, PERM.MANAGE_ROLES, 'البوت يحتاج صلاحية Manage Roles لإنشاء رتبة.');
   const cleanName = String(name || '').trim().slice(0, 100);
