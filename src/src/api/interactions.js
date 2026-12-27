@@ -1852,8 +1852,13 @@ async function createDoChannel(guildId, action, categoryId, botId, token, channe
   let kind = String(action.channel_type || 'text').toLowerCase();
   if (!['text', 'voice', 'announcement', 'forum', 'stage'].includes(kind)) kind = 'text';
   const type = kind === 'voice' ? 2 : kind === 'stage' ? 13 : kind === 'forum' ? 15 : kind === 'announcement' ? 5 : 0;
-  let channel = channels.find(c => c.type === type && doNormalizeName(c.name) === name &&
-    String(c.parent_id || '') === String(categoryId || ''));
+  const sameLocation = c => doNormalizeName(c.name) === name &&
+    String(c.parent_id || '') === String(categoryId || '');
+  let channel = channels.find(c => c.type === type && sameLocation(c));
+  if (!channel && ['forum', 'announcement'].includes(kind)) {
+    channel = channels.find(c => c.type === 0 && sameLocation(c));
+    if (channel) kind = 'text';
+  }
   let created = false;
   if (!channel) {
     const body = {
