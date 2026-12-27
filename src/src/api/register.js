@@ -90,6 +90,15 @@ const commands = [
     ]
   },
   {
+    name: 'questionnaire',
+    description: 'إنشاء استبيان تفاعلي متعدد الأسئلة بخيارات قابلة للتحديد',
+    default_member_permissions: '32',
+    options: [
+      { type: 3, name: 'title', description: 'عنوان الاستبيان', required: true, max_length: 90 },
+      { type: 3, name: 'questions', description: 'السؤال | خيار :: وصف | خيار 2 ثم ;; للسؤال التالي', required: true, max_length: 3000 }
+    ]
+  },
+  {
     name: 'questionnaire-results',
     description: 'عرض نتائج الاستبيان وعدد اختيارات كل خيار',
     default_member_permissions: '32',
@@ -177,30 +186,24 @@ module.exports = async function registerCommands(req, res) {
     const existing = await discordRequest(route, token, 'GET');
     if (!Array.isArray(existing)) throw new Error('تعذر قراءة أوامر التطبيق الحالية.');
 
-    const merged = new Map();
-    for (const command of existing) {
-      if (command?.name) merged.set(command.name, cleanCommand(command));
+    const desired = commands.map(command => ({
+      ...cleanCommand(command),
+      contexts: [0],
+      integration_types: [0]
+    }));
+    if (desired.length > 100) {
+      throw new Error('عدد الأوامر يتجاوز حد Discord البالغ 100 أمر.');
     }
 
-    for (const command of commands) {
-      merged.set(command.name, {
-        ...cleanCommand(command),
-        contexts: [0],
-        integration_types: [0]
-      });
-    }
-
-    if (merged.size > 100) {
-      throw new Error('عدد الأوامر سيتجاوز حد Discord البالغ 100 أمر. احذف أوامر قديمة أولاً.');
-    }
-
-    const result = await discordRequest(route, token, 'PUT', Array.from(merged.values()));
+    const supportedNames = new Set(desired.map(command => command.name));
+    const removedUnsupported = existing.filter(command => command?.name && !supportedNames.has(command.name)).length;
+    const result = await discordRequest(route, token, 'PUT', desired);
     const names = Array.isArray(result) ? result.map(command => command.name) : [];
     return res.status(200).json({
       ok: true,
       count: names.length,
       addedOrUpdated: commands.map(command => command.name),
-      message: 'تم تسجيل وتحديث ' + commands.length + ' أوامر جديدة أو محدثة، مع الحفاظ على الأوامر السابقة.'
+      message: 'تمت مزامنة ' + commands.length + ' أمرًا مدعومًا، وإزالة ' + removedUnsupported + ' أمر قديم غير مدعوم.'
     });
   } catch (error) {
     console.error('Slash command registration failed:', error?.message || error);
