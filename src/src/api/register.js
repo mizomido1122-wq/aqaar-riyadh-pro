@@ -180,10 +180,15 @@ const commands = [
   {
     name: 'do',
     description: 'نفّذ طلبات إدارة السيرفر باللغة العربية وأنشئ هيكلًا كاملاً',
-    default_member_permissions: '48',
+    default_member_permissions: '268435504',
     options: [
       { type: 3, name: 'task', description: 'اكتب ما تريد من البوت فعله داخل السيرفر', required: true, min_length: 3, max_length: 1500 }
     ]
+  },
+  {
+    name: 'do-help',
+    description: 'تفاصيل قدرات مدير السيرفر /do وأمثلة وأنواع القنوات',
+    default_member_permissions: '268435504'
   },
   {
     name: 'admin', description: 'مدير السيرفر الذكي: نفّذ مهام الإدارة المدعومة باللغة العربية',
