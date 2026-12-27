@@ -849,7 +849,7 @@ async function closeTicket(channelId, interaction, reason) {
 
   await discordApi('/channels/' + channelId + '/permissions/' + ticket.ownerId, token, {
     method: 'PUT',
-    body: { type: 1, allow: '0', deny: String(PERM.SEND_MESSAGES) }
+    body: { type: 1, allow: String(PERM.VIEW_CHANNEL | PERM.READ_MESSAGE_HISTORY), deny: String(PERM.SEND_MESSAGES) }
   });
   const closedName = ('closed-' + String(channel.name || 'ticket').replace(/^closed-/, '')).slice(0, 100);
   ticket.status = 'closed';
