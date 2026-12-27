@@ -30,23 +30,23 @@
     },
     {
       "source": "/api/features",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/features"
+      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/features"
     },
     {
       "source": "/api/health",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/health"
+      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/health"
     },
     {
       "source": "/api/control",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/control"
+      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/control"
     },
     {
       "source": "/api/image-generation",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/image-generation"
+      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/image-generation"
     },
     {
       "source": "/api/bot-servers",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/bot-servers"
+      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/bot-servers"
     },
     {
       "source": "/site-logo.webp",
