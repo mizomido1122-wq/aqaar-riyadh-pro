@@ -3,7 +3,6 @@
 const crypto = require('node:crypto');
 
 const DISCORD_API = 'https://discord.com/api/v10';
-const BACKEND_URL = 'https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app';
 
 const PERM = {
   ADMINISTRATOR: 8n,
@@ -49,7 +48,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock',
-  'timeout', 'kick', 'ask', 'questionnaire-create', 'questionnaire-results'
+  'timeout', 'kick', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results'
 ]);
 
 function sleep(ms) {
@@ -565,38 +564,53 @@ function questionnaireView(survey, session, notice) {
   const index = session.index;
   const question = survey.questions[index];
   const selected = new Set(session.answers[index] || []);
-  const rows = question.options.map((optionText, optionIndex) => ({
+
+  const parsedOptions = question.options.map((raw, optionIndex) => {
+    const parts = String(raw).split('::');
+    const label = String(parts.shift() || '').trim().slice(0, 70) || ('Option ' + (optionIndex + 1));
+    const description = parts.join('::').trim().slice(0, 70);
+    return { label, description, optionIndex };
+  });
+
+  const optionCards = parsedOptions.map(option => {
+    const chosen = selected.has(option.optionIndex);
+    return (chosen ? '☑️ ' : '▫️ ') + '**' + option.label + '**' +
+      (option.description ? '\n' + option.description : '');
+  }).join('\n\n');
+
+  const rows = parsedOptions.map(option => ({
     type: 1,
     components: [{
       type: 2,
-      style: selected.has(optionIndex) ? 3 : 2,
-      label: (selected.has(optionIndex) ? '✓ ' : '') + optionText,
-      custom_id: 'aq:q:opt:' + session.id + ':' + optionIndex
+      style: selected.has(option.optionIndex) ? 3 : 2,
+      label: (selected.has(option.optionIndex) ? '✓ ' : '') + option.label,
+      custom_id: 'aq:q:opt:' + session.id + ':' + option.optionIndex
     }]
   }));
+
   const navigation = [];
   if (index > 0) {
-    navigation.push({ type: 2, style: 2, label: 'السابق', custom_id: 'aq:q:back:' + session.id });
+    navigation.push({ type: 2, style: 2, label: 'Previous', custom_id: 'aq:q:back:' + session.id });
   }
   navigation.push({
     type: 2,
     style: 1,
-    label: index === survey.questions.length - 1 ? 'إرسال الإجابات' : 'التالي',
+    label: index === survey.questions.length - 1 ? 'Submit' : 'Next',
     custom_id: 'aq:q:next:' + session.id
   });
-  navigation.push({ type: 2, style: 4, label: 'إلغاء', custom_id: 'aq:q:cancel:' + session.id });
+  navigation.push({ type: 2, style: 4, label: 'Cancel', custom_id: 'aq:q:cancel:' + session.id });
   rows.push({ type: 1, components: navigation });
+
   return {
     content: '📋 **' + survey.title + '**\n' +
       'Question ' + (index + 1) + ' of ' + survey.questions.length + '\n\n' +
-      '**' + question.question + '**\n' +
-      'اختر جميع الخيارات المناسبة.' +
+      '**' + question.question + '**\n\n' + optionCards +
+      '\n\nChoose all that apply.' +
       (notice ? '\n\n⚠️ ' + notice : ''),
     components: rows,
     allowed_mentions: { parse: [] }
   };
 }
-
 async function startQuestionnaire(interaction, surveyId) {
   const survey = await readBlobJSON(surveyPath(surveyId));
   if (!survey || survey.guildId !== String(interaction.guild_id || '')) {
@@ -801,9 +815,10 @@ async function runLocalCommand(interaction, commandName) {
         '/timeout user minutes reason مهلة عضو (Moderate Members)',
         '/kick user reason طرد عضو (Kick Members)',
         '/ask question سؤال مباشر للذكاء الاصطناعي',
-        '/questionnaire-create title questions إنشاء استبيان تفاعلي متعدد الأسئلة',
+        '/questionnaire title questions إنشاء استبيان تفاعلي مثل شاشة الصورة',
+        '/questionnaire-create title questions الاسم القديم للاستبيان',
         '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
-        'صيغة الأسئلة: ما اللغة؟ | العربية | English ;; السؤال التالي | خيار 1 | خيار 2',
+        'صيغة الأسئلة: ما اللغة؟ | Arabic :: للتحدث بالعربية | English :: للتحدث بالإنجليزية ;; السؤال التالي | خيار 1 | خيار 2',
         '/server-create template إنشاء قالب داخل السيرفر، لمالك السيرفر فقط',
         '/server-wipe معاينة فقط دون حذف، لمالك السيرفر فقط',
         '',
@@ -825,6 +840,7 @@ async function runLocalCommand(interaction, commandName) {
       return memberInfo(guildId, String(option(interaction, 'user', '')), token);
     case 'ask':
       return askAI(String(option(interaction, 'question', '')));
+    case 'questionnaire':
     case 'questionnaire-create':
       return createQuestionnaire(
         guildId,
@@ -875,20 +891,6 @@ async function runLocalCommand(interaction, commandName) {
 }
 
 
-async function forwardInteraction(raw, signature, timestamp, signal) {
-  const response = await fetch(BACKEND_URL + '/api/interactions', {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Signature-Ed25519': signature,
-      'X-Signature-Timestamp': timestamp
-    },
-    body: raw
-  });
-  return response;
-}
-
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -925,26 +927,13 @@ async function handler(req, res) {
 
   const commandName = interaction.data?.name;
   if (!LOCAL_COMMANDS.has(commandName)) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1250);
-    try {
-      const upstream = await forwardInteraction(raw, signature, timestamp, controller.signal);
-      const body = await upstream.text();
-      const contentType = upstream.headers.get('content-type');
-      if (contentType) res.setHeader('Content-Type', contentType);
-      return res.status(upstream.status).send(body);
-    } catch (error) {
-      console.error('Legacy command relay stopped:', error?.name || error?.message || error);
-      return res.status(200).json({
-        type: 4,
-        data: {
-          content: 'الأمر القديم تأخر عن الاستجابة. لم أترك Discord ينتظر حتى تنتهي المهلة. جرّب /ask أو /help، وتم إصلاح الأوامر الجديدة في هذا المحرك.',
-          flags: 64
-        }
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    return res.status(200).json({
+      type: 4,
+      data: {
+        content: 'هذا الأمر قديم أو غير مدعوم. افتح استوديو AQAR واضغط «تحديث أوامر البوت» لمزامنة الأوامر الحالية.',
+        flags: 64
+      }
+    });
   }
 
   if (commandName === 'questionnaire-create') {
