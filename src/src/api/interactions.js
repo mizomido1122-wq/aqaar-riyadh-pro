@@ -1250,9 +1250,9 @@ async function askAI(question, context) {
           type: 'object',
           properties: {
             user_id: { type: 'string', description: 'معرّف عضو Discord' },
-            role_id: { type: 'string', description: 'معرّف الرتبة في السيرفر' }
+            role_name_or_id: { type: 'string', description: 'اسم الرتبة أو معرّفها' }
           },
-          required: ['user_id', 'role_id'],
+          required: ['user_id', 'role_name_or_id'],
           additionalProperties: false
         }
       }
@@ -1354,7 +1354,7 @@ async function askAI(question, context) {
     case 'add_role_to_member':
       return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_name_or_id || ''), token, interaction, true);
     case 'remove_role_from_member':
-      return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_id || ''), token, interaction, false);
+      return changeMemberRole(guildId, String(args.user_id || ''), String(args.role_name_or_id || ''), token, interaction, false);
     case 'change_member_nickname':
       return changeMemberNickname(guildId, String(args.user_id || ''), String(args.nickname ?? ''), token, interaction);
     case 'rename_server':
