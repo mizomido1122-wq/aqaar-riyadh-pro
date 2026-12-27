@@ -545,6 +545,8 @@ async function createQuestionnaire(guildId, channelId, title, rawQuestions, inte
   return {
     content: '📋 **' + cleanTitle + '**\n' +
       'عدد الأسئلة: ' + questions.length + '\n' +
+      'معرّف الاستبيان: `' + id + '`\n' +
+      'عرض النتائج: `/questionnaire-results id:' + id + '`\n' +
       'اضغط الزر وشارك إجاباتك. يمكنك اختيار أكثر من خيار في كل سؤال.',
     components: [{
       type: 1,
@@ -923,7 +925,7 @@ async function handler(req, res) {
   const commandName = interaction.data?.name;
   if (!LOCAL_COMMANDS.has(commandName)) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1900);
+    const timer = setTimeout(() => controller.abort(), 1250);
     try {
       const upstream = await forwardInteraction(raw, signature, timestamp, controller.signal);
       const body = await upstream.text();
@@ -944,7 +946,11 @@ async function handler(req, res) {
     }
   }
 
-  res.status(200).json({ type: 5, data: { flags: 64 } });
+  if (commandName === 'questionnaire-create') {
+    res.status(200).json({ type: 5 });
+  } else {
+    res.status(200).json({ type: 5, data: { flags: 64 } });
+  }
 
   try {
     const result = await runLocalCommand(interaction, commandName);
