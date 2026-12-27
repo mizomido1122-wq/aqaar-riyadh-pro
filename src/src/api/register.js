@@ -86,7 +86,7 @@ const commands = [
     default_member_permissions: '32',
     options: [
       { type: 3, name: 'title', description: 'عنوان الاستبيان', required: true, max_length: 90 },
-      { type: 3, name: 'questions', description: 'كل سؤال في سطر: السؤال | خيار 1 | خيار 2', required: true, max_length: 3000 }
+      { type: 3, name: 'questions', description: 'اكتب: السؤال | خيار 1 | خيار 2 ثم ;; للسؤال التالي', required: true, max_length: 3000 }
     ]
   },
   {
