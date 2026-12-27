@@ -42,6 +42,25 @@ const commands = [
     default_member_permissions: '268435456',
     options: [{ type: 3, name: 'name', description: 'اسم الرتبة', required: true, min_length: 2, max_length: 100 }]
   },
+  {
+    name: 'ticket-panel', description: 'إنشاء لوحة تذاكر بقنوات خاصة وأزرار فتح وإغلاق',
+    default_member_permissions: '16',
+    options: [
+      { type: 3, name: 'title', description: 'عنوان لوحة التذاكر', required: true, max_length: 90 },
+      { type: 3, name: 'description', description: 'وصف اللوحة', required: false, max_length: 900 },
+      { type: 7, name: 'category', description: 'فئة وضع قنوات التذاكر (اختياري)', required: false, channel_types: [4] },
+      { type: 8, name: 'support_role', description: 'رتبة فريق الدعم (اختياري)', required: false }
+    ]
+  },
+  { name: 'ticket-close', description: 'إغلاق وأرشفة التذكرة الحالية' },
+  {
+    name: 'ticket-add', description: 'إضافة عضو إلى التذكرة الحالية',
+    options: [{ type: 6, name: 'user', description: 'العضو المراد إضافته', required: true }]
+  },
+  {
+    name: 'ticket-remove', description: 'إزالة عضو من التذكرة الحالية',
+    options: [{ type: 6, name: 'user', description: 'العضو المراد إزالته', required: true }]
+  },
   { name: 'help', description: 'عرض أوامر بوت AQAR وطريقة استخدامها' },
   {
     name: 'announce', description: 'نشر إعلان في القناة الحالية',
