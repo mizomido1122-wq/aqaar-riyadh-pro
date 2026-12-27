@@ -49,7 +49,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock',
-  'timeout', 'kick'
+  'timeout', 'kick', 'ask', 'questionnaire-create', 'questionnaire-results'
 ]);
 
 function sleep(ms) {
@@ -169,22 +169,39 @@ function botToken() {
 }
 
 async function followup(applicationId, interactionToken, content) {
+  const payload = typeof content === 'string'
+    ? { content: String(content || 'تم تنفيذ الأمر.').slice(0, 1900), flags: 64 }
+    : { ...content };
+  if (!payload.allowed_mentions) payload.allowed_mentions = { parse: [] };
+
   const response = await fetch(
     DISCORD_API + '/webhooks/' + encodeURIComponent(applicationId) + '/' + encodeURIComponent(interactionToken),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        content: String(content || 'تم تنفيذ الأمر.').slice(0, 1900),
-        flags: 64,
-        allowed_mentions: { parse: [] }
-      })
+      body: JSON.stringify(payload)
     }
   );
 
   if (!response.ok) {
     const message = await response.text();
     throw new Error('تعذر إرسال نتيجة الأمر إلى Discord: ' + message.slice(0, 160));
+  }
+}
+
+async function editOriginal(applicationId, interactionToken, payload) {
+  const response = await fetch(
+    DISCORD_API + '/webhooks/' + encodeURIComponent(applicationId) + '/' +
+      encodeURIComponent(interactionToken) + '/messages/@original',
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, allowed_mentions: { parse: [] } })
+    }
+  );
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error('تعذر تحديث شاشة الاستبيان: ' + message.slice(0, 160));
   }
 }
 
@@ -449,6 +466,318 @@ async function kickMember(guildId, userId, reason, token, interaction) {
   return 'تم طرد العضو من السيرفر.';
 }
 
+
+function blobApi() {
+  try {
+    const api = require('@vercel/blob');
+    if (!api || typeof api.get !== 'function' || typeof api.put !== 'function') throw new Error('missing blob methods');
+    return api;
+  } catch {
+    throw new Error('تخزين الاستبيانات غير جاهز. تحقق من ربط Vercel Blob بالمشروع.');
+  }
+}
+
+async function readBlobJSON(path) {
+  const { get } = blobApi();
+  const blob = await get(path, { access: 'private' });
+  if (!blob) return null;
+  const text = await new Response(blob.stream).text();
+  try { return JSON.parse(text); }
+  catch { throw new Error('تعذر قراءة بيانات الاستبيان المحفوظة.'); }
+}
+
+async function writeBlobJSON(path, value) {
+  const { put } = blobApi();
+  await put(path, JSON.stringify(value), {
+    access: 'private',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: 'application/json'
+  });
+}
+
+function surveyPath(id) {
+  return 'aq-questionnaires/' + id + '.json';
+}
+
+function sessionPath(id) {
+  return 'aq-questionnaire-sessions/' + id + '.json';
+}
+
+function responsePath(surveyId, userId) {
+  return 'aq-questionnaire-responses/' + surveyId + '/' + userId + '.json';
+}
+
+function parseSurveyQuestions(raw) {
+  const lines = String(raw || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (!lines.length || lines.length > 8) throw new Error('اكتب من سؤال واحد إلى 8 أسئلة، كل سؤال في سطر مستقل.');
+  return lines.map((line, index) => {
+    const parts = line.replace(/｜/g, '|').split('|').map(part => part.trim()).filter(Boolean);
+    const question = parts.shift();
+    const options = parts;
+    if (!question || question.length > 180) throw new Error('نص السؤال رقم ' + (index + 1) + ' يجب ألا يتجاوز 180 حرفاً.');
+    if (options.length < 2 || options.length > 4) {
+      throw new Error('السؤال رقم ' + (index + 1) + ' يحتاج خيارين إلى 4 خيارات. اكتب: السؤال | خيار 1 | خيار 2');
+    }
+    if (options.some(value => value.length > 70)) throw new Error('كل خيار يجب ألا يتجاوز 70 حرفاً.');
+    return { question, options };
+  });
+}
+
+async function createQuestionnaire(guildId, channelId, title, rawQuestions, interaction) {
+  requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج صلاحية Manage Server لإنشاء استبيان.');
+  requireBot(interaction, PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES, 'البوت يحتاج View Channel وSend Messages في القناة الحالية.');
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle || cleanTitle.length > 90) throw new Error('عنوان الاستبيان يجب أن يكون من 1 إلى 90 حرفاً.');
+  const questions = parseSurveyQuestions(rawQuestions);
+  const id = crypto.randomBytes(6).toString('hex');
+  const survey = {
+    id,
+    guildId,
+    channelId,
+    createdBy: interaction.member?.user?.id || interaction.user?.id || '',
+    title: cleanTitle,
+    questions,
+    createdAt: new Date().toISOString()
+  };
+  await writeBlobJSON(surveyPath(id), survey);
+  return {
+    content: '📋 **' + cleanTitle + '**\n' +
+      'عدد الأسئلة: ' + questions.length + '\n' +
+      'اضغط الزر وشارك إجاباتك. يمكنك اختيار أكثر من خيار في كل سؤال.',
+    components: [{
+      type: 1,
+      components: [{
+        type: 2,
+        style: 1,
+        label: 'ابدأ الاستبيان',
+        custom_id: 'aq:q:start:' + id
+      }]
+    }],
+    allowed_mentions: { parse: [] }
+  };
+}
+
+function questionnaireView(survey, session, notice) {
+  const index = session.index;
+  const question = survey.questions[index];
+  const selected = new Set(session.answers[index] || []);
+  const rows = question.options.map((optionText, optionIndex) => ({
+    type: 1,
+    components: [{
+      type: 2,
+      style: selected.has(optionIndex) ? 3 : 2,
+      label: (selected.has(optionIndex) ? '✓ ' : '') + optionText,
+      custom_id: 'aq:q:opt:' + session.id + ':' + optionIndex
+    }]
+  }));
+  const navigation = [];
+  if (index > 0) {
+    navigation.push({ type: 2, style: 2, label: 'السابق', custom_id: 'aq:q:back:' + session.id });
+  }
+  navigation.push({
+    type: 2,
+    style: 1,
+    label: index === survey.questions.length - 1 ? 'إرسال الإجابات' : 'التالي',
+    custom_id: 'aq:q:next:' + session.id
+  });
+  navigation.push({ type: 2, style: 4, label: 'إلغاء', custom_id: 'aq:q:cancel:' + session.id });
+  rows.push({ type: 1, components: navigation });
+  return {
+    content: '📋 **' + survey.title + '**\n' +
+      'Question ' + (index + 1) + ' of ' + survey.questions.length + '\n\n' +
+      '**' + question.question + '**\n' +
+      'اختر جميع الخيارات المناسبة.' +
+      (notice ? '\n\n⚠️ ' + notice : ''),
+    components: rows,
+    allowed_mentions: { parse: [] }
+  };
+}
+
+async function startQuestionnaire(interaction, surveyId) {
+  const survey = await readBlobJSON(surveyPath(surveyId));
+  if (!survey || survey.guildId !== String(interaction.guild_id || '')) {
+    return { type: 4, data: { content: 'هذا الاستبيان غير موجود أو لم يعد متاحاً.', flags: 64 } };
+  }
+  const userId = interaction.member?.user?.id || interaction.user?.id || '';
+  const sessionId = crypto.randomBytes(12).toString('hex');
+  const session = {
+    id: sessionId,
+    surveyId,
+    guildId: survey.guildId,
+    userId,
+    index: 0,
+    answers: {},
+    createdAt: new Date().toISOString()
+  };
+  await writeBlobJSON(sessionPath(sessionId), session);
+  return { type: 4, data: { ...questionnaireView(survey, session), flags: 64 } };
+}
+
+async function updateQuestionnaire(interaction, sessionId, action, optionIndex) {
+  const applicationId = process.env.DISCORD_APPLICATION_ID || interaction.application_id;
+  const session = await readBlobJSON(sessionPath(sessionId));
+  const userId = interaction.member?.user?.id || interaction.user?.id || '';
+  if (!session || session.userId !== userId) {
+    await editOriginal(applicationId, interaction.token, {
+      content: 'انتهت جلسة الاستبيان أو أنها ليست خاصة بحسابك.',
+      components: []
+    });
+    return;
+  }
+  const survey = await readBlobJSON(surveyPath(session.surveyId));
+  if (!survey || session.completed) {
+    await editOriginal(applicationId, interaction.token, { content: 'هذا الاستبيان مكتمل أو لم يعد متاحاً.', components: [] });
+    return;
+  }
+
+  if (action === 'cancel') {
+    session.completed = true;
+    await writeBlobJSON(sessionPath(sessionId), session);
+    await editOriginal(applicationId, interaction.token, { content: 'تم إلغاء الاستبيان.', components: [] });
+    return;
+  }
+
+  if (action === 'opt') {
+    const options = survey.questions[session.index].options;
+    const selected = new Set(session.answers[session.index] || []);
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
+      await editOriginal(applicationId, interaction.token, questionnaireView(survey, session, 'الخيار غير صالح.'));
+      return;
+    }
+    if (selected.has(optionIndex)) selected.delete(optionIndex);
+    else selected.add(optionIndex);
+    session.answers[session.index] = Array.from(selected);
+  } else if (action === 'back') {
+    session.index = Math.max(0, session.index - 1);
+  } else if (action === 'next') {
+    const selected = session.answers[session.index] || [];
+    if (!selected.length) {
+      await editOriginal(applicationId, interaction.token, questionnaireView(survey, session, 'اختر خياراً واحداً على الأقل قبل المتابعة.'));
+      return;
+    }
+    if (session.index < survey.questions.length - 1) {
+      session.index++;
+    } else {
+      const answers = survey.questions.map((question, index) =>
+        (session.answers[index] || []).map(i => question.options[i]).filter(Boolean)
+      );
+      const response = {
+        surveyId: survey.id,
+        title: survey.title,
+        guildId: survey.guildId,
+        userId,
+        answers,
+        submittedAt: new Date().toISOString()
+      };
+      await writeBlobJSON(responsePath(survey.id, userId), response);
+      session.completed = true;
+      session.submittedAt = response.submittedAt;
+      await writeBlobJSON(sessionPath(sessionId), session);
+      await editOriginal(applicationId, interaction.token, {
+        content: '✅ **تم تسجيل إجاباتك بنجاح.** شكراً لمشاركتك في «' + survey.title + '».',
+        components: []
+      });
+      return;
+    }
+  }
+
+  await writeBlobJSON(sessionPath(sessionId), session);
+  await editOriginal(applicationId, interaction.token, questionnaireView(survey, session));
+}
+
+async function handleQuestionnaireComponent(interaction, res) {
+  const customId = String(interaction.data?.custom_id || '');
+  const appId = process.env.DISCORD_APPLICATION_ID || interaction.application_id;
+  const startMatch = customId.match(/^aq:q:start:([a-f0-9]{12})$/);
+  if (startMatch) {
+    try {
+      const response = await startQuestionnaire(interaction, startMatch[1]);
+      return res.status(200).json(response);
+    } catch (error) {
+      return res.status(200).json({
+        type: 4,
+        data: { content: 'تعذر فتح الاستبيان: ' + String(error?.message || 'خطأ غير معروف').slice(0, 700), flags: 64 }
+      });
+    }
+  }
+
+  const match = customId.match(/^aq:q:(opt|next|back|cancel):([a-f0-9]{24})(?::(\d+))?$/);
+  if (!match) {
+    return res.status(200).json({ type: 4, data: { content: 'هذا الزر غير معروف أو انتهت صلاحيته.', flags: 64 } });
+  }
+  res.status(200).json({ type: 6 });
+  try {
+    await updateQuestionnaire(interaction, match[2], match[1], match[3] === undefined ? -1 : Number(match[3]));
+  } catch (error) {
+    try {
+      await editOriginal(appId, interaction.token, {
+        content: 'تعذر تحديث الاستبيان: ' + String(error?.message || 'خطأ غير معروف').slice(0, 700),
+        components: []
+      });
+    } catch (followupError) {
+      console.error('Questionnaire component update failed:', followupError?.message || followupError);
+    }
+  }
+}
+
+async function questionnaireResults(guildId, surveyId, interaction) {
+  requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج صلاحية Manage Server لعرض نتائج الاستبيان.');
+  const survey = await readBlobJSON(surveyPath(surveyId));
+  if (!survey || survey.guildId !== guildId) throw new Error('لم أجد هذا الاستبيان في السيرفر الحالي.');
+  const { list } = blobApi();
+  if (typeof list !== 'function') throw new Error('خدمة قراءة النتائج غير متاحة حالياً.');
+  const result = await list({ prefix: 'aq-questionnaire-responses/' + surveyId + '/', limit: 1000 });
+  const responses = [];
+  for (const blob of result.blobs || []) {
+    const response = await readBlobJSON(blob.pathname);
+    if (response) responses.push(response);
+  }
+  const lines = ['**نتائج: ' + survey.title + '**', 'عدد المشاركين: ' + responses.length];
+  survey.questions.forEach((question, index) => {
+    lines.push('', '**' + (index + 1) + '. ' + question.question + '**');
+    for (const optionText of question.options) {
+      const count = responses.filter(response => (response.answers?.[index] || []).includes(optionText)).length;
+      lines.push('• ' + optionText + ': ' + count);
+    }
+  });
+  const output = lines.join('\n');
+  return output.length > 1850 ? output.slice(0, 1845) + '\n…' : output;
+}
+
+async function askAI(question) {
+  const key = String(process.env.OPENAI_API_KEY || '').trim();
+  if (!key) throw new Error('مفتاح OpenAI غير مضبوط في Vercel.');
+  const prompt = String(question || '').trim();
+  if (prompt.length < 2 || prompt.length > 1500) throw new Error('اكتب سؤالاً من 2 إلى 1500 حرف.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8500);
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: 'أنت مساعد عربي داخل بوت Discord. أجب بشكل واضح ومختصر وآمن، واستخدم لغة المستخدم.' },
+          { role: 'user', content: prompt }
+        ],
+        max_tokens: 700,
+        temperature: 0.5
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || 'خدمة الذكاء الاصطناعي غير متاحة حالياً.');
+    return String(data.choices?.[0]?.message?.content || 'لم يصل رد من الذكاء الاصطناعي.').slice(0, 1850);
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('تأخر رد الذكاء الاصطناعي. حاول مرة ثانية بعد قليل.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runLocalCommand(interaction, commandName) {
   const token = botToken();
   const guildId = guildIdOf(interaction);
@@ -468,6 +797,10 @@ async function runLocalCommand(interaction, commandName) {
         '/channel-lock locked قفل أو فتح القناة (إدارة القنوات والرتب)',
         '/timeout user minutes reason مهلة عضو (Moderate Members)',
         '/kick user reason طرد عضو (Kick Members)',
+        '/ask question سؤال مباشر للذكاء الاصطناعي',
+        '/questionnaire-create title questions إنشاء استبيان تفاعلي متعدد الأسئلة',
+        '/questionnaire-results id عرض نتائج الاستبيان (إدارة السيرفر)',
+        'صيغة الأسئلة: كل سؤال في سطر، بهذا الشكل: ما اللغة؟ | العربية | English',
         '/server-create template إنشاء قالب داخل السيرفر، لمالك السيرفر فقط',
         '/server-wipe معاينة فقط دون حذف، لمالك السيرفر فقط',
         '',
@@ -487,6 +820,18 @@ async function runLocalCommand(interaction, commandName) {
       return serverInfo(guildId, token);
     case 'member-info':
       return memberInfo(guildId, String(option(interaction, 'user', '')), token);
+    case 'ask':
+      return askAI(String(option(interaction, 'question', '')));
+    case 'questionnaire-create':
+      return createQuestionnaire(
+        guildId,
+        channelId,
+        String(option(interaction, 'title', '')),
+        String(option(interaction, 'questions', '')),
+        interaction
+      );
+    case 'questionnaire-results':
+      return questionnaireResults(guildId, String(option(interaction, 'id', '')), interaction);
     case 'announce':
       return announce(guildId, channelId, String(option(interaction, 'message', '')), token, interaction);
     case 'poll':
@@ -526,9 +871,10 @@ async function runLocalCommand(interaction, commandName) {
   }
 }
 
-async function forwardInteraction(raw, signature, timestamp) {
+async function forwardInteraction(raw, signature, timestamp, signal) {
   const response = await fetch(BACKEND_URL + '/api/interactions', {
     method: 'POST',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       'X-Signature-Ed25519': signature,
@@ -569,17 +915,31 @@ async function handler(req, res) {
   catch { return res.status(400).json({ error: 'بيانات Discord غير صالحة.' }); }
 
   if (interaction.type === 1) return res.status(200).json({ type: 1 });
+  if (interaction.type === 3 && String(interaction.data?.custom_id || '').startsWith('aq:q:')) {
+    return handleQuestionnaireComponent(interaction, res);
+  }
 
   const commandName = interaction.data?.name;
   if (!LOCAL_COMMANDS.has(commandName)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1900);
     try {
-      const upstream = await forwardInteraction(raw, signature, timestamp);
+      const upstream = await forwardInteraction(raw, signature, timestamp, controller.signal);
       const body = await upstream.text();
       const contentType = upstream.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
       return res.status(upstream.status).send(body);
-    } catch {
-      return res.status(502).json({ error: 'تعذر الاتصال بمحرك الأوامر القديم.' });
+    } catch (error) {
+      console.error('Legacy command relay stopped:', error?.name || error?.message || error);
+      return res.status(200).json({
+        type: 4,
+        data: {
+          content: 'الأمر القديم تأخر عن الاستجابة. لم أترك Discord ينتظر حتى تنتهي المهلة. جرّب /ask أو /help، وتم إصلاح الأوامر الجديدة في هذا المحرك.',
+          flags: 64
+        }
+      });
+    } finally {
+      clearTimeout(timer);
     }
   }
 
