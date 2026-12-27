@@ -582,25 +582,6 @@ async function listWarnings(guildId, userId, interaction) {
     (warnings.length > 10 ? '\n\nيتم عرض آخر 10 تحذيرات فقط.' : '');
 }
 
-async function renameServer {
-  requireActor(interaction, PERM.MODERATE_MEMBERS, 'تحتاج صلاحية Moderate Members لإرسال تحذير إداري.');
-  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
-  const cleanReason = String(reason || '').trim().slice(0, 800);
-  if (cleanReason.length < 2) throw new Error('اكتب سبب التحذير.');
-  const dm = await discordApi('/users/@me/channels', token, {
-    method: 'POST',
-    body: { recipient_id: userId }
-  });
-  await discordApi('/channels/' + dm.id + '/messages', token, {
-    method: 'POST',
-    body: {
-      content: '⚠️ **تنبيه إداري من سيرفر ' + String(interaction.guild?.name || 'السيرفر') + '**\nالسبب: ' + cleanReason,
-      allowed_mentions: { parse: [] }
-    }
-  });
-  return 'تم إرسال التحذير الخاص إلى العضو.';
-}
-
 async function renameServer(guildId, name, token, interaction) {
   requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج صلاحية Manage Server لتغيير اسم السيرفر.');
   requireBot(interaction, PERM.MANAGE_GUILD, 'البوت يحتاج صلاحية Manage Server لتغيير اسم السيرفر.');
