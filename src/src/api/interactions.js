@@ -47,7 +47,7 @@ const TEMPLATES = {
 
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
-  'announce', 'poll', 'clear', 'slowmode', 'channel-lock',
+  'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
   'timeout', 'kick', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results'
 ]);
 
@@ -1000,6 +1000,8 @@ async function runLocalCommand(interaction, commandName) {
         '**أوامر AQAR Discord**',
         '/server-info معلومات السيرفر',
         '/member-info user معلومات عضو ورتبه',
+        '/channel-create name topic إنشاء قناة نصية جديدة (Manage Channels)',
+        '/role-create name إنشاء رتبة جديدة بلا صلاحيات إدارية (Manage Roles)',
         '/announce message إعلان في القناة الحالية (إدارة السيرفر)',
         '/poll question option_a option_b تصويت بخيارين',
         '/clear amount تنظيف 2 إلى 50 رسالة حديثة (إدارة الرسائل)',
@@ -1031,6 +1033,10 @@ async function runLocalCommand(interaction, commandName) {
       return serverInfo(guildId, token);
     case 'member-info':
       return memberInfo(guildId, String(option(interaction, 'user', '')), token);
+    case 'channel-create':
+      return createTextChannel(guildId, String(option(interaction, 'name', '')), String(option(interaction, 'topic', '')), token, interaction);
+    case 'role-create':
+      return createSafeRole(guildId, String(option(interaction, 'name', '')), token, interaction);
     case 'ask':
       return askAI(String(option(interaction, 'question', '')), { guildId, channelId, token, interaction });
     case 'questionnaire':
