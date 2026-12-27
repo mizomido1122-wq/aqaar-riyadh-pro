@@ -50,7 +50,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ban', 'unban', 'warn', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -526,7 +526,63 @@ async function changeMemberNickname(guildId, userId, nickname, token, interactio
   return clean ? 'تم تغيير لقب العضو إلى **' + clean + '**.' : 'تمت إعادة لقب العضو إلى اسمه الأصلي.';
 }
 
-async function warnMember(userId, reason, token, interaction) {
+async function warnMember(guildId, userId, reason, token, interaction) {
+  requireActor(interaction, PERM.MODERATE_MEMBERS, 'تحتاج صلاحية Moderate Members لإرسال تحذير إداري.');
+  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
+  const cleanReason = String(reason || '').trim().slice(0, 800);
+  if (cleanReason.length < 2) throw new Error('اكتب سبب التحذير.');
+  const path = warningPath(guildId, userId);
+  const record = await readBlobJSON(path) || { guildId, userId, warnings: [] };
+  const warning = {
+    id: crypto.randomBytes(4).toString('hex'),
+    reason: cleanReason,
+    moderatorId: String(interaction.member?.user?.id || interaction.user?.id || ''),
+    createdAt: new Date().toISOString()
+  };
+  const warnings = Array.isArray(record.warnings) ? record.warnings : [];
+  record.warnings = [...warnings, warning].slice(-100);
+  await writeBlobJSON(path, record);
+
+  let dmSent = true;
+  try {
+    const dm = await discordApi('/users/@me/channels', token, {
+      method: 'POST',
+      body: { recipient_id: userId }
+    });
+    await discordApi('/channels/' + dm.id + '/messages', token, {
+      method: 'POST',
+      body: {
+        content: '⚠️ **تحذير إداري من سيرفر ' + String(interaction.guild?.name || 'السيرفر') + '**\nالسبب: ' + cleanReason,
+        allowed_mentions: { parse: [] }
+      }
+    });
+  } catch {
+    dmSent = false;
+  }
+
+  return 'تم تسجيل التحذير رقم ' + warning.id + ' وحفظه في سجل العضو. إجمالي التحذيرات المحفوظة: ' +
+    record.warnings.length + '. ' + (dmSent ? 'تم إرسال نسخة للعضو في الخاص.' : 'تعذر إرسال الخاص، لكن التحذير محفوظ في السجل.');
+}
+
+async function listWarnings(guildId, userId, interaction) {
+  requireActor(interaction, PERM.MODERATE_MEMBERS, 'تحتاج صلاحية Moderate Members لعرض سجل التحذيرات.');
+  if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
+  const record = await readBlobJSON(warningPath(guildId, userId));
+  const warnings = Array.isArray(record?.warnings) ? record.warnings : [];
+  if (!warnings.length) return 'لا توجد تحذيرات محفوظة لهذا العضو.';
+  const lines = warnings.slice(-10).reverse().map((item, index) =>
+    (index + 1) + '. [' + item.id + '] | ' +
+    new Date(item.createdAt).toLocaleString('ar-SA') + '\n' +
+    'السبب: ' + String(item.reason || '').slice(0, 400) + '\n' +
+    'بواسطة: <@' + item.moderatorId + '>'
+  );
+  return '**سجل التحذيرات** للعضو <@' + userId + '>\n' +
+    'إجمالي التحذيرات: ' + warnings.length +
+    '\n\n' + lines.join('\n\n') +
+    (warnings.length > 10 ? '\n\nيتم عرض آخر 10 تحذيرات فقط.' : '');
+}
+
+async function renameServer {
   requireActor(interaction, PERM.MODERATE_MEMBERS, 'تحتاج صلاحية Moderate Members لإرسال تحذير إداري.');
   if (!/^\d{17,20}$/.test(String(userId || ''))) throw new Error('اختر عضواً صحيحاً.');
   const cleanReason = String(reason || '').trim().slice(0, 800);
@@ -1406,6 +1462,10 @@ function responsePath(surveyId, userId) {
   return 'aq-questionnaire-responses/' + surveyId + '/' + userId + '.json';
 }
 
+function warningPath(guildId, userId) {
+  return 'aq-warnings/' + guildId + '/' + userId + '.json';
+}
+
 function parseSurveyQuestions(raw) {
   const lines = String(raw || '').split(/\s*;;\s*|\r?\n/).map(line => line.trim()).filter(Boolean);
   if (!lines.length || lines.length > 8) throw new Error('اكتب من سؤال واحد إلى 8 أسئلة، كل سؤال في سطر مستقل.');
@@ -1683,7 +1743,8 @@ async function runLocalCommand(interaction, commandName) {
         '/kick user reason طرد عضو (Kick Members)',
         '/ban user reason delete_days حظر عضو مع خيار حذف رسائل حتى 7 أيام (Ban Members)',
         '/unban user_id reason فك حظر عضو باستخدام معرّفه (Ban Members)',
-        '/warn user reason إرسال تحذير خاص إلى عضو (Moderate Members)',
+        '/warn user reason تسجيل تحذير محفوظ وإرسال نسخة خاصة (Moderate Members)',
+        '/warnings user عرض آخر تحذيرات عضو (Moderate Members)',
         '/role-add user role إعطاء عضو رتبة (Manage Roles)',
         '/role-remove user role سحب رتبة من عضو (Manage Roles)',
         '/nickname user nickname تغيير لقب عضو أو إعادة اسمه الأصلي (Manage Nicknames)',
@@ -1786,7 +1847,9 @@ async function runLocalCommand(interaction, commandName) {
     case 'unban':
       return unbanMember(guildId, String(option(interaction, 'user_id', '')), String(option(interaction, 'reason', '')), token, interaction);
     case 'warn':
-      return warnMember(String(option(interaction, 'user', '')), String(option(interaction, 'reason', '')), token, interaction);
+      return warnMember(guildId, String(option(interaction, 'user', '')), String(option(interaction, 'reason', '')), token, interaction);
+    case 'warnings':
+      return listWarnings(guildId, String(option(interaction, 'user', '')), interaction);
     case 'role-add':
       return changeMemberRole(guildId, String(option(interaction, 'user', '')), String(option(interaction, 'role', '')), token, interaction, true);
     case 'role-remove':
