@@ -13,10 +13,6 @@
       "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/features"
     },
     {
-      "source": "/api/register",
-      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/register"
-    },
-    {
       "source": "/api/health",
       "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/health"
     },
@@ -48,5 +44,13 @@
       "source": "/__legacy-dashboard.html",
       "destination": "/api/portal"
     }
-  ]
+  ],
+  "functions": {
+    "api/interactions.js": {
+      "maxDuration": 60
+    },
+    "api/register.js": {
+      "maxDuration": 30
+    }
+  }
 }
