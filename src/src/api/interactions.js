@@ -597,7 +597,7 @@ async function renameServer(guildId, name, token, interaction) {
 async function createTextChannel(guildId, name, topic, token, interaction) {
   requireActor(interaction, PERM.MANAGE_CHANNELS, 'تحتاج صلاحية Manage Channels لإنشاء قناة.');
   requireBot(interaction, PERM.MANAGE_CHANNELS, 'البوت يحتاج صلاحية Manage Channels لإنشاء قناة.');
-  const cleanName = String(name || '').trim().replace(/\\s+/g, '-').slice(0, 90);
+  const cleanName = String(name || '').trim().replace(/\s+/g, '-').slice(0, 90);
   if (cleanName.length < 2) throw new Error('اكتب اسم قناة من حرفين على الأقل.');
   const cleanTopic = String(topic || '').trim().slice(0, 1024);
   const channel = await discordApi('/guilds/' + guildId + '/channels', token, {
