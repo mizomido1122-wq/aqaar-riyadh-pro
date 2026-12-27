@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "include": [
+    "/api/*",
+    "/site-logo.webp",
+    "/assets/discord-hero.webp",
+    "/__legacy-dashboard.html"
+  ],
+  "exclude": []
+}
