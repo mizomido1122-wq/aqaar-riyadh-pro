@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/interactions",
+      "destination": "https://discord-ai-manager-qjj6uqoot-omarward2050-8936.vercel.app/api/interactions"
+    },
+    {
       "source": "/",
       "destination": "/index.html"
     },
