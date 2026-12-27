@@ -1703,6 +1703,360 @@ async function questionnaireResults(guildId, surveyId, interaction) {
   return output.length > 1850 ? output.slice(0, 1845) + '\n…' : output;
 }
 
+
+function doNormalizeName(value) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, '-')
+    .replace(/[^a-z0-9\u0600-\u06ff_-]/g, '-').replace(/-+/g, '-')
+    .replace(/^-|-$/g, '').slice(0, 90) || 'new-room';
+}
+function doBotPermissions() {
+  return PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES | PERM.READ_MESSAGE_HISTORY;
+}
+async function ensureDoBotAccess(channelId, botId, token) {
+  await discordApi('/channels/' + channelId + '/permissions/' + botId, token, {
+    method: 'PUT', body: { type: 1, allow: String(doBotPermissions()), deny: '0' }
+  });
+}
+async function createDoRole(guildId, action, token, roles, interaction) {
+  requireActor(interaction, PERM.MANAGE_ROLES, 'إنشاء الرتب يحتاج صلاحية Manage Roles.');
+  requireBot(interaction, PERM.MANAGE_ROLES, 'البوت يحتاج Manage Roles لإنشاء الرتب.');
+  const name = String(action.name || '').trim().slice(0, 90);
+  if (name.length < 2) throw new Error('اسم الرتبة قصير جداً.');
+  const found = roles.find(role => doNormalizeName(role.name) === doNormalizeName(name) && !role.managed);
+  if (found) return found;
+  const profiles = {
+    member: 0n, vip: 0n, support: PERM.MANAGE_MESSAGES,
+    moderator: PERM.MANAGE_MESSAGES | PERM.MODERATE_MEMBERS
+  };
+  const profile = String(action.profile || 'member').toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(profiles, profile)) {
+    throw new Error('نوع الرتبة غير مسموح. استخدم member أو vip أو support أو moderator.');
+  }
+  const color = Number.isInteger(Number(action.color)) ? Math.max(0, Math.min(0xFFFFFF, Number(action.color))) : 0x5865F2;
+  const role = await discordApi('/guilds/' + guildId + '/roles', token, {
+    method: 'POST',
+    body: {
+      name, permissions: String(profiles[profile]), color,
+      hoist: profile === 'support' || profile === 'moderator',
+      mentionable: profile === 'member' || profile === 'vip'
+    }
+  });
+  roles.push(role);
+  return role;
+}
+async function createDoCategory(guildId, action, staffRoleId, botId, token, channels) {
+  const name = doNormalizeName(action.name);
+  const isStaff = action.visibility === 'staff';
+  if (isStaff && !staffRoleId) throw new Error('القسم الخاص يحتاج رتبة فريق دعم موجودة.');
+  let category = channels.find(c => c.type === 4 && doNormalizeName(c.name) === name);
+  if (!category) {
+    const overwrites = [{ id: botId, type: 1, allow: String(doBotPermissions()), deny: '0' }];
+    if (isStaff) {
+      overwrites.unshift({ id: guildId, type: 0, allow: '0', deny: String(PERM.VIEW_CHANNEL) });
+      overwrites.splice(1, 0, {
+        id: staffRoleId, type: 0,
+        allow: String(PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES | PERM.READ_MESSAGE_HISTORY), deny: '0'
+      });
+    }
+    category = await discordApi('/guilds/' + guildId + '/channels', token, {
+      method: 'POST', body: { name, type: 4, permission_overwrites: overwrites }
+    });
+    channels.push(category);
+  } else {
+    await ensureDoBotAccess(category.id, botId, token);
+    if (isStaff) {
+      await discordApi('/channels/' + category.id + '/permissions/' + guildId, token, {
+        method: 'PUT', body: { type: 0, allow: '0', deny: String(PERM.VIEW_CHANNEL) }
+      });
+      await discordApi('/channels/' + category.id + '/permissions/' + staffRoleId, token, {
+        method: 'PUT',
+        body: { type: 0, allow: String(PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES | PERM.READ_MESSAGE_HISTORY), deny: '0' }
+      });
+    }
+  }
+  return category;
+}
+async function postDoStarterMessage(channelId, title, purpose, starter, token) {
+  const old = await discordApi('/channels/' + channelId + '/messages?limit=1', token);
+  if (Array.isArray(old) && old.length) return false;
+  const description = [String(purpose || '').trim(), String(starter || '').trim()]
+    .filter(Boolean).join('\n\n').slice(0, 3900) ||
+    'هذا الروم مخصص لمشاركة المحتوى المناسب لهذا القسم. ابدأ رسالتك هنا والتزم بقوانين السيرفر واحترام الأعضاء.';
+  const msg = await discordApi('/channels/' + channelId + '/messages', token, {
+    method: 'POST',
+    body: {
+      embeds: [{
+        title: String(title || 'دليل الروم').slice(0, 250),
+        description, color: 0x5865F2,
+        footer: { text: 'AQAR • نظام تنظيم السيرفر' }
+      }],
+      allowed_mentions: { parse: [] }
+    }
+  });
+  try { await discordApi('/channels/' + channelId + '/pins/' + msg.id, token, { method: 'PUT' }); }
+  catch (error) { console.warn('AQAR starter post could not be pinned:', error?.message || error); }
+  return true;
+}
+async function createDoChannel(guildId, action, categoryId, botId, token, channels, interaction) {
+  requireBot(interaction, PERM.MANAGE_CHANNELS | PERM.MANAGE_ROLES,
+    'البوت يحتاج Manage Channels وManage Roles حتى ينشئ القنوات ويضمن وصوله لها.');
+  const name = doNormalizeName(action.name);
+  const kind = String(action.channel_type || 'text').toLowerCase();
+  const type = kind === 'voice' ? 2 : kind === 'announcement' ? 5 : 0;
+  let channel = channels.find(c => c.type === type && doNormalizeName(c.name) === name &&
+    String(c.parent_id || '') === String(categoryId || ''));
+  let created = false;
+  if (!channel) {
+    const body = {
+      name, type, ...(categoryId ? { parent_id: categoryId } : {}),
+      ...(!categoryId ? { permission_overwrites: [{
+        id: botId, type: 1, allow: String(doBotPermissions()), deny: '0'
+      }] } : {})
+    };
+    if (type !== 2) body.topic = String(action.topic || action.purpose || '').slice(0, 1024);
+    try { channel = await discordApi('/guilds/' + guildId + '/channels', token, { method: 'POST', body }); }
+    catch (error) {
+      if (type !== 5) throw error;
+      body.type = 0;
+      channel = await discordApi('/guilds/' + guildId + '/channels', token, { method: 'POST', body });
+    }
+    channels.push(channel);
+    created = true;
+  }
+  await ensureDoBotAccess(channel.id, botId, token);
+  if (kind !== 'voice') {
+    const posted = await postDoStarterMessage(
+      channel.id, action.title || action.name, action.purpose || action.topic,
+      action.starter_message, token
+    );
+    return { channel, created, posted, companion: null };
+  }
+  const companionName = doNormalizeName(name + '-chat');
+  let companion = channels.find(c => [0, 5].includes(c.type) &&
+    doNormalizeName(c.name) === companionName && String(c.parent_id || '') === String(categoryId || ''));
+  let companionCreated = false;
+  if (!companion) {
+    companion = await discordApi('/guilds/' + guildId + '/channels', token, {
+      method: 'POST',
+      body: {
+        name: companionName, type: 0, ...(categoryId ? { parent_id: categoryId } : {}),
+        topic: 'دردشة نصية مرتبطة بغرفة الصوت ' + name,
+        ...(!categoryId ? { permission_overwrites: [{
+          id: botId, type: 1, allow: String(doBotPermissions()), deny: '0'
+        }] } : {})
+      }
+    });
+    channels.push(companion);
+    companionCreated = true;
+  }
+  await ensureDoBotAccess(companion.id, botId, token);
+  const posted = await postDoStarterMessage(
+    companion.id, 'دردشة ' + name,
+    'هذه القناة النصية مرتبطة بغرفة الصوت ' + name + '. استخدمها للروابط والتنسيق والكتابة أثناء اللعب.',
+    action.starter_message || action.purpose, token
+  );
+  return { channel, created, posted: false, companion: { channel: companion, created: companionCreated, posted } };
+}
+async function createDoTicketPanel(guildId, action, maps, interaction) {
+  const channel = maps.channels.get(doNormalizeName(action.channel_name));
+  if (!channel) throw new Error('قناة التذاكر غير موجودة: ' + String(action.channel_name || ''));
+  const options = [
+    { name: 'title', value: String(action.title || 'مركز الدعم').slice(0, 90) },
+    { name: 'description', value: String(action.description || 'اختر نوع طلبك لفتح قناة دعم خاصة.').slice(0, 900) }
+  ];
+  const category = action.category_name ? maps.categories.get(doNormalizeName(action.category_name)) : null;
+  const role = action.support_role_name ? maps.roles.get(doNormalizeName(action.support_role_name)) : null;
+  const logs = action.logs_channel_name ? maps.channels.get(doNormalizeName(action.logs_channel_name)) : null;
+  if (category) options.push({ name: 'category', value: category.id });
+  if (role) options.push({ name: 'support_role', value: role.id });
+  if (logs) options.push({ name: 'logs_channel', value: logs.id });
+  const proxy = { ...interaction, data: { ...interaction.data, name: 'ticket-panel', options } };
+  return createTicketPanel(guildId, channel.id, proxy);
+}
+async function generateAndSetDoIcon(guildId, prompt, token, interaction) {
+  requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج Manage Server لتغيير صورة السيرفر.');
+  requireBot(interaction, PERM.MANAGE_GUILD, 'البوت يحتاج Manage Server لتغيير صورة السيرفر.');
+  const key = String(process.env.OPENAI_API_KEY || '').trim();
+  if (!key) throw new Error('مفتاح OpenAI غير مضبوط لتوليد الصورة.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 110000);
+  try {
+    const response = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST', signal: controller.signal,
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-image-2.6-flare',
+        prompt: String(prompt || 'Premium modern Discord server icon, centered emblem, square composition, no lettering.').slice(0, 3000),
+        size: '1024x1024', quality: 'medium', output_format: 'jpeg',
+        output_compression: 88, n: 1
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || 'تعذر توليد الصورة.');
+    const image = data.data?.[0]?.b64_json;
+    if (!image || image.length > 12000000) throw new Error('الصورة المولدة غير مناسبة لأيقونة Discord.');
+    await discordApi('/guilds/' + guildId, token, {
+      method: 'PATCH', body: { icon: 'data:image/jpeg;base64,' + image }
+    });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('انتهت مهلة توليد صورة السيرفر. بقية التنفيذ اكتملت.');
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+async function requestDoPlan(prompt, guild, channels, roles, key) {
+  const system = [
+    'أنت مخطط إداري لسيرفر Discord. أعد JSON فقط.',
+    'نفذ الطلب داخل السيرفر الحالي، ولا تدّع إنشاء خادم Discord جديد.',
+    'الهيكل: {"summary":"...","server_name":null,"server_description":null,"icon_prompt":null,"actions":[...]}',
+    'الإجراءات: create_role {type,name,color,profile}; create_category {type,name,visibility,staff_role_name}; create_channel {type,name,channel_type,category_name,topic,purpose,title,starter_message}; send_message {type,channel_name,title,content}; create_ticket_panel {type,channel_name,title,description,category_name,support_role_name,logs_channel_name}.',
+    'channel_type: text أو voice أو announcement. profile: member أو vip أو support أو moderator.',
+    'لا تستخدم إجراء غير مدرج. لا تحذف شيئاً ولا تحظر أو تطرد أو تمنح Administrator.',
+    'عند طلب بناء سيرفر كامل، أنشئ 3-6 أقسام و8-22 قناة نصية مناسبة للفكرة.',
+    'كل قناة نصية تحتاج topic وpurpose وtitle ورسالة افتتاحية starter_message مفيدة بالعربية، لا تتركها فارغة.',
+    'كل غرفة صوتية تنشأ معها تلقائياً غرفة دردشة نصية مرافقه برسالة افتتاحية.',
+    'يمكن جعل قسم الإدارة visibility=staff واربطه برتبة أنشأتها بنفس الخطة.',
+    'إذا احتاج السيرفر دعماً، أنشئ قناة تذاكر وأضف create_ticket_panel لتعمل التذاكر فعلياً.',
+    'في طلب بناء سيرفر أنشئ icon_prompt لصورة مربعة احترافية بلا نصوص صغيرة أو شعارات معروفة.',
+    'لا تغيّر server_name إلا إذا طلب المستخدم ذلك. اترك server_name وserver_description null بخلاف ذلك.',
+    'لا تتجاوز 40 إجراء ولا تنشئ قنوات مكررة.'
+  ].join('\n');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', signal: controller.signal,
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini', response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: JSON.stringify({
+            request: prompt,
+            current_server: {
+              name: guild.name, id: guild.id,
+              channels: channels.slice(0, 100).map(c => ({ name: c.name, type: c.type, parent_id: c.parent_id || null })),
+              roles: roles.slice(0, 60).map(r => ({ name: r.name, managed: Boolean(r.managed) }))
+            }
+          }) }
+        ],
+        max_tokens: 6500, temperature: 0.15
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || 'تعذر إعداد خطة التنفيذ.');
+    const plan = JSON.parse(data.choices?.[0]?.message?.content || '');
+    if (!plan || !Array.isArray(plan.actions)) throw new Error('خطة التنفيذ غير صالحة.');
+    if (plan.actions.length > 40) throw new Error('الخطة كبيرة جداً. قسّم الطلب إلى مرحلتين.');
+    return plan;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('تأخر تجهيز خطة /do. جرّب طلباً أقصر.');
+    if (error instanceof SyntaxError) throw new Error('وصلت خطة غير مفهومة. أعد صياغة طلبك.');
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+async function doManager(prompt, context) {
+  const task = String(prompt || '').trim();
+  if (task.length < 3 || task.length > 1500) throw new Error('اكتب طلباً من 3 إلى 1500 حرف.');
+  requireActor(context.interaction, PERM.MANAGE_CHANNELS, 'أمر /do مخصص لمن لديه Manage Channels.');
+  requireBot(context.interaction,
+    PERM.MANAGE_CHANNELS | PERM.MANAGE_ROLES | PERM.VIEW_CHANNEL | PERM.SEND_MESSAGES,
+    'البوت يحتاج Manage Channels وManage Roles وView Channel وSend Messages.');
+  const key = String(process.env.OPENAI_API_KEY || '').trim();
+  if (!key) throw new Error('مفتاح OPENAI_API_KEY غير مضبوط.');
+  const { guildId, token, interaction } = context;
+  const [guild, channels, roles, botUser] = await Promise.all([
+    discordApi('/guilds/' + guildId + '?with_counts=true', token),
+    discordApi('/guilds/' + guildId + '/channels', token),
+    discordApi('/guilds/' + guildId + '/roles', token),
+    discordApi('/users/@me', token)
+  ]);
+  if (!botUser?.id) throw new Error('تعذر تحديد هوية البوت.');
+  const plan = await requestDoPlan(task, guild, channels, roles, key);
+  const maps = { categories: new Map(), channels: new Map(), roles: new Map() };
+  const counts = { categories: 0, channels: 0, roles: 0, posts: 0, tickets: 0, icons: 0, reused: 0 };
+  const problems = [];
+  for (const a of plan.actions.filter(x => x?.type === 'create_role')) {
+    try {
+      const role = await createDoRole(guildId, a, token, roles, interaction);
+      maps.roles.set(doNormalizeName(role.name), role); counts.roles++;
+    } catch (e) { problems.push('رتبة ' + (a.name || '') + ': ' + String(e.message || e).slice(0, 130)); }
+  }
+  for (const a of plan.actions.filter(x => x?.type === 'create_category')) {
+    try {
+      const staff = a.staff_role_name ? maps.roles.get(doNormalizeName(a.staff_role_name)) ||
+        roles.find(r => doNormalizeName(r.name) === doNormalizeName(a.staff_role_name)) : null;
+      const cat = await createDoCategory(guildId, a, staff?.id || '', botUser.id, token, channels);
+      maps.categories.set(doNormalizeName(cat.name), cat); counts.categories++;
+    } catch (e) { problems.push('قسم ' + (a.name || '') + ': ' + String(e.message || e).slice(0, 130)); }
+  }
+  for (const a of plan.actions.filter(x => x?.type === 'create_channel')) {
+    try {
+      const cat = a.category_name ? maps.categories.get(doNormalizeName(a.category_name)) ||
+        channels.find(c => c.type === 4 && doNormalizeName(c.name) === doNormalizeName(a.category_name)) : null;
+      if (a.category_name && !cat) throw new Error('القسم غير موجود: ' + a.category_name);
+      const result = await createDoChannel(guildId, a, cat?.id || '', botUser.id, token, channels, interaction);
+      maps.channels.set(doNormalizeName(result.channel.name), result.channel);
+      if (result.created) counts.channels++; else counts.reused++;
+      if (result.posted) counts.posts++;
+      if (result.companion) {
+        maps.channels.set(doNormalizeName(result.companion.channel.name), result.companion.channel);
+        if (result.companion.created) counts.channels++;
+        if (result.companion.posted) counts.posts++;
+      }
+    } catch (e) { problems.push('قناة ' + (a.name || '') + ': ' + String(e.message || e).slice(0, 130)); }
+  }
+  for (const a of plan.actions.filter(x => x?.type === 'send_message')) {
+    try {
+      const ch = maps.channels.get(doNormalizeName(a.channel_name)) ||
+        channels.find(c => [0, 5].includes(c.type) && doNormalizeName(c.name) === doNormalizeName(a.channel_name));
+      if (!ch) throw new Error('القناة غير موجودة: ' + (a.channel_name || ''));
+      const message = await discordApi('/channels/' + ch.id + '/messages', token, {
+        method: 'POST',
+        body: {
+          embeds: [{
+            title: String(a.title || 'رسالة إدارية').slice(0, 250),
+            description: String(a.content || '').slice(0, 3900),
+            color: 0x5865F2, footer: { text: 'AQAR • إدارة السيرفر' }
+          }],
+          allowed_mentions: { parse: [] }
+        }
+      });
+      try { await discordApi('/channels/' + ch.id + '/pins/' + message.id, token, { method: 'PUT' }); } catch {}
+      counts.posts++;
+    } catch (e) { problems.push('رسالة ' + (a.channel_name || '') + ': ' + String(e.message || e).slice(0, 130)); }
+  }
+  for (const a of plan.actions.filter(x => x?.type === 'create_ticket_panel')) {
+    try { await createDoTicketPanel(guildId, a, maps, interaction); counts.tickets++; }
+    catch (e) { problems.push('لوحة التذاكر: ' + String(e.message || e).slice(0, 130)); }
+  }
+  if (plan.server_name) {
+    try { await renameServer(guildId, String(plan.server_name), token, interaction); }
+    catch (e) { problems.push('اسم السيرفر: ' + String(e.message || e).slice(0, 130)); }
+  }
+  if (plan.server_description) {
+    try {
+      requireActor(interaction, PERM.MANAGE_GUILD, 'تغيير وصف السيرفر يحتاج Manage Server.');
+      requireBot(interaction, PERM.MANAGE_GUILD, 'البوت يحتاج Manage Server لتغيير الوصف.');
+      await discordApi('/guilds/' + guildId, token, {
+        method: 'PATCH', body: { description: String(plan.server_description).slice(0, 120) }
+      });
+    } catch (e) { problems.push('وصف السيرفر: ' + String(e.message || e).slice(0, 130)); }
+  }
+  if (plan.icon_prompt) {
+    try { await generateAndSetDoIcon(guildId, plan.icon_prompt, token, interaction); counts.icons++; }
+    catch (e) { problems.push('صورة السيرفر: ' + String(e.message || e).slice(0, 190)); }
+  }
+  return [
+    'نتيجة تنفيذ /do داخل السيرفر الحالي:',
+    String(plan.summary || '').slice(0, 280),
+    'الأقسام: ' + counts.categories + ' | القنوات الجديدة: ' + counts.channels +
+      ' | الرتب: ' + counts.roles + ' | الرسائل التعريفية: ' + counts.posts +
+      ' | لوحات التذاكر: ' + counts.tickets + ' | الصور: ' + counts.icons,
+    counts.reused ? 'قنوات موجودة أُعيد استخدامها: ' + counts.reused : '',
+    problems.length ? 'ملاحظات:\n' + problems.slice(0, 6).join('\n') : 'اكتملت الإجراءات التي أنتجتها الخطة.'
+  ].filter(Boolean).join('\n\n').slice(0, 1850);
+}
+
 async function runLocalCommand(interaction, commandName) {
   const token = botToken();
   const guildId = guildIdOf(interaction);
