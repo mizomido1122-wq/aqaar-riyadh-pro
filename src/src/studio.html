@@ -90,8 +90,16 @@ async function unlockAdmin(){
 }
 async function syncBotCommands(){
  const b=document.getElementById('syncBotCommandsButton');if(b){b.disabled=true;b.textContent='جارٍ تحديث الأوامر…'}
- try{const r=await fetch('/api/register-now',{method:'POST',credentials:'same-origin'});let d={};try{d=await r.json()}catch{}if(!r.ok||d.ok===false)throw new Error(d.error||'فشل تحديث أوامر البوت.');msg(d.message||'تم تحديث أوامر البوت.','success')}
- catch(e){msg(e.message,'error')}finally{if(b){b.disabled=false;b.textContent='تحديث أوامر البوت'}}
+ try{
+  let key=sessionStorage.getItem('aq_dashboard_password')||'';
+  if(!key){key=window.prompt('أدخل كلمة مرور لوحة المالك لمزامنة أوامر Discord:')||'';if(!key)throw new Error('ألغيت مزامنة الأوامر.');}
+  const r=await fetch('/api/register-now',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+key}});
+  let d={};try{d=await r.json()}catch{}
+  if(r.status===401){sessionStorage.removeItem('aq_dashboard_password');throw new Error(d.error||'كلمة مرور لوحة المالك غير صحيحة أو انتهت الجلسة.');}
+  if(!r.ok||d.ok===false)throw new Error(d.error||('فشل تحديث أوامر البوت (HTTP '+r.status+').'));
+  sessionStorage.setItem('aq_dashboard_password',key);
+  msg(d.message||'تم تحديث أوامر البوت.','success');
+ }catch(e){msg(e.message,'error')}finally{if(b){b.disabled=false;b.textContent='تحديث أوامر البوت'}}
 }
 async function loadServers(forceAdmin=false){
  if(!forceAdmin&&!window.adminUnlocked){showModePicker();return}if(forceAdmin)window.adminUnlocked=true;

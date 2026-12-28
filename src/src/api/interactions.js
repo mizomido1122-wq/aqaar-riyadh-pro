@@ -47,10 +47,36 @@ const TEMPLATES = {
     { name: 'خدمة العملاء', channels: [['فتح تذكرة', 0], ['الأسئلة', 0], ['التقييمات', 0], ['دعم صوتي', 2]] },
     { name: 'الإدارة', channels: [['سجل الطلبات', 0], ['ملاحظات الإدارة', 0]] }
   ]
+
+  study: [
+    { name: 'ابدأ من هنا', channels: [['القوانين', 0], ['الإعلانات الدراسية', 0], ['الجدول', 0]] },
+    { name: 'المواد الدراسية', channels: [['الرياضيات', 0], ['العلوم', 0], ['اللغة العربية', 0], ['اللغة الإنجليزية', 0]] },
+    { name: 'المذاكرة', channels: [['الأسئلة والمساعدة', 0], ['الملخصات', 0], ['مجموعة مذاكرة', 2]] }
+  ],
+  anime: [
+    { name: 'معلومات الأنمي', channels: [['القوانين', 0], ['الأخبار', 0], ['المواعيد', 0]] },
+    { name: 'المجتمع', channels: [['النقاشات', 0], ['الترشيحات', 0], ['الصور والفنون', 0], ['نظريات المتابعين', 0]] },
+    { name: 'المشاهدة', channels: [['البحث عن رفقاء مشاهدة', 0], ['جلسة مشاهدة', 2]] }
+  ],
+  sports: [
+    { name: 'مركز الرياضة', channels: [['القوانين', 0], ['الأخبار الرياضية', 0], ['مواعيد المباريات', 0]] },
+    { name: 'المشجعون', channels: [['النقاش العام', 0], ['تحليل المباريات', 0], ['التوقعات', 0]] },
+    { name: 'المنافسات', channels: [['البحث عن فريق', 0], ['استراحة صوتية', 2]] }
+  ],
+  support: [
+    { name: 'مركز المساعدة', channels: [['القوانين', 0], ['طريقة الاستخدام', 0], ['الإعلانات', 0]] },
+    { name: 'خدمة العملاء', channels: [['الأسئلة الشائعة', 0], ['فتح طلب دعم', 0], ['الاقتراحات', 0]] },
+    { name: 'فريق العمل', channels: [['تنسيق الدعم', 0], ['اجتماع الفريق', 2]] }
+  ],
+  creator: [
+    { name: 'واجهة المجتمع', channels: [['القوانين', 0], ['الإعلانات', 0], ['مواعيد البث', 0]] },
+    { name: 'المحتوى', channels: [['المقاطع الجديدة', 0], ['الكواليس', 0], ['اقتراحات المحتوى', 0], ['التعاونات', 0]] },
+    { name: 'التواصل', channels: [['دردشة المتابعين', 0], ['غرفة المجتمع', 2]] }
+  ]
 };
 
 const LOCAL_COMMANDS = new Set([
-  'server-create', 'server-wipe', 'server-info', 'member-info', 'help',
+  'server-create', 'server-wipe', 'server-info', 'server-icon', 'welcome-channel', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
   'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'do', 'do-help', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
@@ -621,6 +647,21 @@ async function createSafeRole(guildId, name, token, interaction) {
   return 'تم إنشاء الرتبة **' + role.name + '** بدون صلاحيات إدارية.';
 }
 
+
+
+async function setWelcomeChannel(guildId, channelId, token, interaction) {
+  requireActor(interaction, PERM.MANAGE_GUILD, 'تحتاج صلاحية Manage Server لتحديد قناة الترحيب.');
+  requireBot(interaction, PERM.MANAGE_GUILD, 'البوت يحتاج صلاحية Manage Server لتحديد قناة الترحيب.');
+  if (!/^\\d{17,20}$/.test(String(channelId || ''))) throw new Error('اختر قناة نصية صحيحة.');
+  const channels = await discordApi('/guilds/' + guildId + '/channels', token);
+  const channel = channels.find(item => item.id === channelId && [0, 5].includes(item.type));
+  if (!channel) throw new Error('القناة المحددة غير موجودة أو ليست قناة نصية.');
+  await discordApi('/guilds/' + guildId, token, {
+    method: 'PATCH',
+    body: { system_channel_id: channel.id, system_channel_flags: 0 }
+  });
+  return 'تم تعيين قناة الترحيب الرسمية إلى <#' + channel.id + '>. سيعرض Discord رسالة الدخول الافتراضية للأعضاء الجدد.';
+}
 
 function parseTicketTopic(topic) {
   const match = String(topic || '').match(/^aq-ticket:(\d{17,20}):(\d{17,20}|0):(open|closed)(?::(\d{17,20}|0):([a-z]+):(\d{17,20}|0))?(?::(\d{17,20}|0))?$/);
@@ -1957,6 +1998,7 @@ async function generateAndSetDoIcon(guildId, prompt, token, interaction) {
     await discordApi('/guilds/' + guildId, token, {
       method: 'PATCH', body: { icon: 'data:image/jpeg;base64,' + image }
     });
+    return 'تم إنشاء أيقونة مخصصة وتطبيقها على السيرفر بنجاح.';
   } catch (error) {
     if (controller.signal.aborted) throw new Error('انتهت مهلة توليد صورة السيرفر. بقية التنفيذ اكتملت.');
     throw error;
@@ -2158,6 +2200,8 @@ async function runLocalCommand(interaction, commandName) {
       return [
         '**أوامر AQAR Discord**',
         '/server-info معلومات السيرفر',
+        '/server-icon prompt توليد أيقونة مخصصة للسيرفر بالذكاء الاصطناعي (Manage Server)',
+        '/welcome-channel channel تحديد قناة الترحيب الرسمية في Discord (Manage Server)',
         '/member-info user معلومات عضو ورتبه',
         '/channel-create name topic إنشاء قناة نصية جديدة (Manage Channels)',
         '/role-create name إنشاء رتبة جديدة بلا صلاحيات إدارية (Manage Roles)',
@@ -2207,6 +2251,10 @@ async function runLocalCommand(interaction, commandName) {
     }
     case 'server-info':
       return serverInfo(guildId, token);
+    case 'server-icon':
+      return generateAndSetDoIcon(guildId, String(option(interaction, 'prompt', '')), token, interaction);
+    case 'welcome-channel':
+      return setWelcomeChannel(guildId, String(option(interaction, 'channel', '')), token, interaction);
     case 'member-info':
       return memberInfo(guildId, String(option(interaction, 'user', '')), token);
     case 'channel-create':

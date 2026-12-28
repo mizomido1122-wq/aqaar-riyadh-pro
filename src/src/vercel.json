@@ -30,7 +30,7 @@
     },
     {
       "source": "/api/register-now",
-      "destination": "https://discord-ai-manager-ar.vercel.app/api/register-now"
+      "destination": "https://discord-ai-manager-ar.vercel.app/api/register"
     },
     {
       "source": "/api/health",
@@ -71,7 +71,7 @@
   ],
   "functions": {
     "api/interactions.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/register.js": {
       "maxDuration": 30

@@ -15,7 +15,12 @@ const commands = [
         { name: 'روبلوكس', value: 'roblox' },
         { name: 'ماينكرافت', value: 'minecraft' },
         { name: 'مجتمع', value: 'community' },
-        { name: 'متجر', value: 'store' }
+        { name: 'متجر', value: 'store' },
+        { name: 'دراسة', value: 'study' },
+        { name: 'أنمي', value: 'anime' },
+        { name: 'رياضة', value: 'sports' },
+        { name: 'دعم فني', value: 'support' },
+        { name: 'صانع محتوى', value: 'creator' }
       ]
     }]
   },
@@ -25,6 +30,22 @@ const commands = [
     default_member_permissions: '0'
   },
   { name: 'server-info', description: 'عرض إحصائيات السيرفر والقنوات والرتب' },
+  {
+    name: 'server-icon',
+    description: 'توليد وتطبيق أيقونة مخصصة للسيرفر حسب نوعه',
+    default_member_permissions: '32',
+    options: [{
+      type: 3, name: 'prompt', description: 'مثال: سيرفر روبلوكس بألوان بنفسجية وأيقونة ألعاب', required: true, min_length: 3, max_length: 700
+    }]
+  },
+  {
+    name: 'welcome-channel',
+    description: 'تحديد قناة رسائل الترحيب الرسمية للأعضاء الجدد',
+    default_member_permissions: '32',
+    options: [{
+      type: 7, name: 'channel', description: 'قناة الترحيب النصية', required: true, channel_types: [0, 5]
+    }]
+  },
   {
     name: 'member-info', description: 'عرض معلومات عضو ورتبه',
     options: [{ type: 6, name: 'user', description: 'العضو المطلوب', required: true }]
