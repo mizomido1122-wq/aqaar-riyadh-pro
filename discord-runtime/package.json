@@ -4,7 +4,7 @@
   "private": true,
   "description": "Persistent Discord Gateway runtime for Aqaar Riyadh",
   "engines": { "node": ">=22" },
-  "scripts": { "start": "node index.js" },
+  "scripts": { "start": "node bootstrap.js" },
   "dependencies": {
     "@fastify/multipart": "^9.2.1",
     "@napi-rs/canvas": "^0.1.80",
