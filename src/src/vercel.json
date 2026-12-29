@@ -14,19 +14,19 @@
     },
     {
       "source": "/api/discord-auth",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/discord-auth"
+      "destination": "https://discord-ai-manager-oboaphdib-omarward2050-8936.vercel.app/api/discord-auth"
     },
     {
       "source": "/api/admin-access",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/admin-access"
+      "destination": "https://discord-ai-manager-oboaphdib-omarward2050-8936.vercel.app/api/admin-access"
     },
     {
       "source": "/api/bot-guilds",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/bot-guilds"
+      "destination": "https://discord-ai-manager-oboaphdib-omarward2050-8936.vercel.app/api/bot-guilds"
     },
     {
       "source": "/api/studio",
-      "destination": "https://discord-ai-manager-6yyn00n7i-omarward2050-8936.vercel.app/api/studio"
+      "destination": "https://discord-ai-manager-oboaphdib-omarward2050-8936.vercel.app/api/studio"
     },
     {
       "source": "/api/register-now",
