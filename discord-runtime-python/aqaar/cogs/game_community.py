@@ -2004,7 +2004,7 @@ class GameCommunityCog(commands.Cog):
                 title="🎉 عضو جديد انضم إلى REX!",
                 description=(
                     f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
-                    + ("\n\n📝 اضغط الزر أسفل الرسالة واختر إجاباتك لتظهر لك قنوات لغتك." if questions_enabled else "")
+                    + ("\\n\\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions." if questions_enabled else "")
                 ),
                 colour=discord.Colour(0x7652D6)
             )
