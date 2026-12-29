@@ -2669,23 +2669,28 @@ class GameCommunityCog(commands.Cog):
         )
 
         timed_out = False
-        try:
-            if not message.guild.me or not message.guild.me.guild_permissions.moderate_members:
-                raise discord.Forbidden(message, "Missing Moderate Members permission")
-            await member.timeout(
-                timedelta(seconds=timeout_seconds),
-                reason="AQAR server security: anti-spam / mention flood",
-            )
-            timed_out = True
-        except discord.Forbidden:
+        bot_member = message.guild.me
+        if bot_member is not None and bot_member.guild_permissions.moderate_members:
+            try:
+                await member.timeout(
+                    timedelta(seconds=timeout_seconds),
+                    reason="AQAR server security: anti-spam / mention flood",
+                )
+                timed_out = True
+            except discord.Forbidden:
+                self.bot.logger.warning(
+                    "Security timeout denied for member %s in guild %s",
+                    member.id, message.guild.id,
+                )
+            except discord.HTTPException:
+                self.bot.logger.exception(
+                    "Security timeout failed for member %s in guild %s",
+                    member.id, message.guild.id,
+                )
+        else:
             self.bot.logger.warning(
-                "Security timeout denied for member %s in guild %s",
-                member.id, message.guild.id,
-            )
-        except discord.HTTPException:
-            self.bot.logger.exception(
-                "Security timeout failed for member %s in guild %s",
-                member.id, message.guild.id,
+                "Missing Moderate Members permission in guild %s",
+                message.guild.id,
             )
 
         duration_text = (
