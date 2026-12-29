@@ -325,6 +325,7 @@ class GameCommunityCog(commands.Cog):
         self.bot = bot
         self._restored: set[int] = set()
         self._message_bursts = defaultdict(deque)
+        self._join_bursts = defaultdict(deque)
 
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
@@ -400,6 +401,8 @@ class GameCommunityCog(commands.Cog):
         bot_member = guild.me
         public = {
             everyone: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+            moderator_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
+            admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
         }
         staff = {
             everyone: discord.PermissionOverwrite(view_channel=False),
@@ -532,6 +535,14 @@ class GameCommunityCog(commands.Cog):
         config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config") or {}
         if not config:
             return
+        now = time.monotonic()
+        joins = self._join_bursts[member.guild.id]
+        joins.append(now)
+        while joins and now - joins[0] > 20:
+            joins.popleft()
+        if len(joins) >= 6:
+            await self._log(member.guild, f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام وتحقق من الحسابات الجديدة.")
+            joins.clear()
         welcome = member.guild.get_channel(int(config.get("welcome_channel_id", 0)))
         if isinstance(welcome, discord.TextChannel):
             avatar = None
