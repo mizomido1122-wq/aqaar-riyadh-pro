@@ -727,6 +727,20 @@ async function initializeOwnerSession(){
   showApp();
   status('تم التحقق من حسابك وفتح لوحة التحكم تلقائيًا.','ok');
   await Promise.all([refreshOverview(),loadBotServers(),loadCommands()]);
+  // Publish the newly added /dashboard command once, without changing the user's other command selections.
+  if (!localStorage.getItem('aq_dashboard_command_synced')) {
+   const dashboardCommand=commandCache.find(item=>item.name==='dashboard');
+   if (dashboardCommand && !dashboardCommand.enabled) {
+    const checkbox=Array.from(document.querySelectorAll('.command-checkbox')).find(item=>item.dataset.name==='dashboard');
+    if (checkbox) {
+     checkbox.checked=true;
+     await saveCommands();
+    }
+   }
+   if (commandCache.some(item=>item.name==='dashboard'&&item.enabled)) {
+    localStorage.setItem('aq_dashboard_command_synced','1');
+   }
+  }
  }catch(error){
   showLogin();
   const heading=$('login').querySelector('h1');
