@@ -16,6 +16,103 @@ if "self._guild_command_sync_complete" not in source:
     source = source.replace(marker, marker + '        self._guild_command_sync_complete: set[int] = set()\n', 1)
 
 if "self._guild_command_sync_complete" not in source:
+    raise RuntimeError("Could not register command sync state")
+
+# Keep the Python command tree available to handle interactions, but only
+# publish the commands that the owner has currently enabled in Discord.
+if "self._aqar_command_sync_filter_installed = True" not in source:
+    import_anchor = "import discord\\n"
+    if "from discord.http import Route\\n" not in source:
+        if import_anchor not in source:
+            raise RuntimeError("Could not add Discord Route import for command preference sync")
+        source = source.replace(
+            import_anchor,
+            import_anchor + "from discord.http import Route\\n",
+            1,
+        )
+
+    command_sync_anchor = '        self._guild_command_sync_complete: set[int] = set()\\n'
+    wrapper = '''        self._aqar_command_sync_filter_installed = True
+        self._aqar_command_sync_busy = False
+        _aqar_original_tree_sync = self.tree.sync
+
+        async def _aqar_dashboard_selected_sync(guild=None):
+            if self._aqar_command_sync_busy:
+                return await _aqar_original_tree_sync(guild=guild)
+            self._aqar_command_sync_busy = True
+            removed_commands = []
+            try:
+                application_id = getattr(self, "application_id", None)
+                if not application_id and self.user is not None:
+                    application_id = self.user.id
+                if not application_id:
+                    return []
+
+                route = Route(
+                    "GET",
+                    "/applications/{application_id}/commands",
+                    application_id=application_id,
+                )
+                remote_commands = await self.http.request(route)
+                if not isinstance(remote_commands, list):
+                    self.logger.error(
+                        "Discord returned an invalid global command list; skipping sync to preserve dashboard settings"
+                    )
+                    return []
+
+                active_names = {
+                    str(item.get("name"))
+                    for item in remote_commands
+                    if isinstance(item, dict) and item.get("name")
+                }
+                global_names = {
+                    command.name for command in self.tree.get_commands()
+                }
+                current_commands = self.tree.get_commands(guild=guild)
+                for command in current_commands:
+                    if command.name in global_names and command.name not in active_names:
+                        self.tree.remove_command(
+                            command.name,
+                            type=command.type,
+                            guild=guild,
+                        )
+                        removed_commands.append(command)
+
+                if not active_names:
+                    self.logger.info(
+                        "All AQAR application commands are disabled in the owner dashboard; no commands were re-published"
+                    )
+                    return []
+
+                return await _aqar_original_tree_sync(guild=guild)
+            except Exception:
+                self.logger.exception(
+                    "Could not read owner dashboard command selection; sync skipped to avoid re-enabling disabled commands"
+                )
+                return []
+            finally:
+                for command in removed_commands:
+                    try:
+                        self.tree.add_command(
+                            command,
+                            guild=guild,
+                            override=True,
+                        )
+                    except Exception:
+                        self.logger.exception(
+                            "Could not restore in-memory command %s after filtered sync",
+                            command.name,
+                        )
+                self._aqar_command_sync_busy = False
+
+        self.tree.sync = _aqar_dashboard_selected_sync
+
+'''
+    if command_sync_anchor not in source:
+        raise RuntimeError("Could not find the bot command sync state insertion point")
+    source = source.replace(command_sync_anchor, command_sync_anchor + wrapper, 1)
+
+if "self._guild_command_sync_complete" not in source:
     old = """    async def on_ready(self) -> None:
         self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))
         for guild in self.guilds:
