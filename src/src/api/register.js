@@ -241,6 +241,10 @@ const commands = [
     ]
   },
   {
+    name: 'dashboard',
+    description: 'إرسال رابط لوحة تحكم عقار الرياض بشكل خاص'
+  },
+  {
     name: 'questionnaire-results',
     description: 'عرض نتائج الاستبيان وعدد اختيارات كل خيار',
     default_member_permissions: '32',
