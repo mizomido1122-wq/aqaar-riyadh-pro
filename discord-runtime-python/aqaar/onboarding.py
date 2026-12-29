@@ -66,16 +66,20 @@ class OnboardingState:
             description=(
                 f"**{question['ar']}**\n"
                 f"{question['en']}\n\n"
-                "حدد إجابة واحدة أو أكثر من القائمة، ثم اضغط التالي."
+                "اضغط على الخيارات التي تناسبك، ويمكنك اختيار أكثر من إجابة."
             ),
             colour=discord.Colour.blurple(),
         )
-        selected = self.answers.get(question["key"], [])
+        selected = set(self.answers.get(question["key"], []))
         if selected:
             labels = [
                 option[0] for option in question["options"] if option[2] in selected
             ]
-            embed.add_field(name="اختياراتك الحالية", value="، ".join(labels), inline=False)
+            embed.add_field(
+                name="اختياراتك الحالية",
+                value="، ".join(labels),
+                inline=False,
+            )
         embed.set_footer(text="Choose all that apply • اختر كل ما ينطبق")
         return embed
 
@@ -87,7 +91,9 @@ class OnboardingState:
         )
         for question in QUESTIONS:
             chosen = set(self.answers.get(question["key"], []))
-            labels = [option[0] for option in question["options"] if option[2] in chosen]
+            labels = [
+                option[0] for option in question["options"] if option[2] in chosen
+            ]
             embed.add_field(
                 name=f"{question['ar']}\n{question['en']}",
                 value="، ".join(labels) if labels else "لم يتم الاختيار",
@@ -106,41 +112,47 @@ class OnboardingState:
         )
 
 
-class OnboardingAnswerSelect(discord.ui.Select):
-    def __init__(self, state: OnboardingState, step: int) -> None:
+class OnboardingOptionButton(discord.ui.Button):
+    def __init__(
+        self,
+        state: OnboardingState,
+        step: int,
+        index: int,
+        label: str,
+        value: str,
+    ) -> None:
         self.state = state
         self.step = step
+        self.value = value
         question = QUESTIONS[step]
-        selected = set(state.answers.get(question["key"], []))
-        options = [
-            discord.SelectOption(
-                label=label,
-                value=value,
-                description=description[:100],
-                default=value in selected,
-            )
-            for label, description, value in question["options"]
-        ]
+        selected = value in state.answers.get(question["key"], [])
         super().__init__(
-            placeholder="اختر إجابة أو أكثر | Select your answers",
-            min_values=1,
-            max_values=len(options),
-            options=options,
-            row=0,
+            label=label,
+            style=discord.ButtonStyle.primary if selected else discord.ButtonStyle.secondary,
+            emoji="✅" if selected else None,
+            row=min(index // 2, 2),
         )
 
     async def callback(self, interaction: discord.Interaction) -> None:
         if interaction.user.id != self.state.user_id or interaction.guild_id != self.state.guild_id:
-            await interaction.response.send_message("هذه الأسئلة مخصصة لشخص آخر.", ephemeral=True)
-            return
-        selected = list(self.values)
-        if self.step == 3 and "none" in selected and len(selected) > 1:
             await interaction.response.send_message(
-                "اختر «بدون إشعارات» وحدها، أو اختر أنواع التنبيهات التي تريدها.",
+                "هذه الأسئلة مخصصة لشخص آخر.",
                 ephemeral=True,
             )
             return
-        self.state.answers[QUESTIONS[self.step]["key"]] = selected
+        question = QUESTIONS[self.step]
+        selected = set(self.state.answers.get(question["key"], []))
+        if self.value == "none":
+            selected = set() if "none" in selected else {"none"}
+        else:
+            selected.discard("none")
+            if self.value in selected:
+                selected.remove(self.value)
+            else:
+                selected.add(self.value)
+        self.state.answers[question["key"]] = [
+            option[2] for option in question["options"] if option[2] in selected
+        ]
         await interaction.response.edit_message(
             embed=self.state.embed(self.step),
             view=OnboardingWizardView(self.state, self.step),
@@ -153,17 +165,36 @@ class OnboardingNavButton(discord.ui.Button):
         self.step = step
         self.action = action
         if action == "back":
-            super().__init__(label="السابق", style=discord.ButtonStyle.secondary, row=1)
+            super().__init__(
+                label="السابق",
+                style=discord.ButtonStyle.secondary,
+                row=4,
+            )
         elif action == "cancel":
-            super().__init__(label="إلغاء", style=discord.ButtonStyle.danger, row=1)
+            super().__init__(
+                label="إلغاء",
+                style=discord.ButtonStyle.danger,
+                row=4,
+            )
         elif step == len(QUESTIONS) - 1:
-            super().__init__(label="إنهاء", style=discord.ButtonStyle.success, row=1)
+            super().__init__(
+                label="إنهاء",
+                style=discord.ButtonStyle.success,
+                row=4,
+            )
         else:
-            super().__init__(label="التالي | Next", style=discord.ButtonStyle.primary, row=1)
+            super().__init__(
+                label="التالي | Next",
+                style=discord.ButtonStyle.primary,
+                row=4,
+            )
 
     async def callback(self, interaction: discord.Interaction) -> None:
         if interaction.user.id != self.state.user_id or interaction.guild_id != self.state.guild_id:
-            await interaction.response.send_message("هذه الأسئلة مخصصة لشخص آخر.", ephemeral=True)
+            await interaction.response.send_message(
+                "هذه الأسئلة مخصصة لشخص آخر.",
+                ephemeral=True,
+            )
             return
         if self.action == "cancel":
             await interaction.response.edit_message(
@@ -182,7 +213,10 @@ class OnboardingNavButton(discord.ui.Button):
 
         question = QUESTIONS[self.step]
         if not self.state.answers.get(question["key"]):
-            await interaction.response.send_message("اختر إجابة واحدة على الأقل قبل المتابعة.", ephemeral=True)
+            await interaction.response.send_message(
+                "اختر إجابة واحدة على الأقل قبل المتابعة.",
+                ephemeral=True,
+            )
             return
         if self.step < len(QUESTIONS) - 1:
             next_step = self.step + 1
@@ -204,7 +238,11 @@ class OnboardingWizardView(discord.ui.View):
         super().__init__(timeout=900)
         self.state = state
         self.step = step
-        self.add_item(OnboardingAnswerSelect(state, step))
+        question = QUESTIONS[step]
+        for index, (label, _description, value) in enumerate(question["options"]):
+            self.add_item(
+                OnboardingOptionButton(state, step, index, label, value)
+            )
         if step > 0:
             self.add_item(OnboardingNavButton(state, step, "back"))
         self.add_item(OnboardingNavButton(state, step, "cancel"))
@@ -222,11 +260,22 @@ class OnboardingStartView(discord.ui.View):
         emoji="📝",
         custom_id="aqaar:onboarding:start",
     )
-    async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def start(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button,
+    ) -> None:
         if interaction.guild is None:
-            await interaction.response.send_message("هذا الزر يعمل داخل السيرفر فقط.", ephemeral=True)
+            await interaction.response.send_message(
+                "هذا الزر يعمل داخل السيرفر فقط.",
+                ephemeral=True,
+            )
             return
-        state = OnboardingState(self.bot, interaction.guild.id, interaction.user.id)
+        state = OnboardingState(
+            self.bot,
+            interaction.guild.id,
+            interaction.user.id,
+        )
         await interaction.response.send_message(
             embed=state.embed(0),
             view=OnboardingWizardView(state, 0),
