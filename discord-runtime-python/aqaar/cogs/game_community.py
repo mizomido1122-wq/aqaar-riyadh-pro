@@ -29,31 +29,77 @@ GAME_CHANNELS = {
 
 
 def make_server_art(name: str, palette: str, size=(1024, 1024), reference: bytes | None = None) -> bytes:
-    color = PALETTES.get(palette, PALETTES["purple"])
+    accent = PALETTES.get(palette, PALETTES["purple"])
     w, h = size
+    # Premium dark gradient background with a soft accent glow.
+    image = Image.new("RGB", size)
+    pixels = image.load()
+    for y in range(h):
+        for x in range(w):
+            nx = (x - w * 0.5) / max(1, w * 0.72)
+            ny = (y - h * 0.43) / max(1, h * 0.72)
+            glow = max(0.0, 1.0 - (nx * nx + ny * ny) ** 0.5)
+            edge = y / max(1, h)
+            pixels[x, y] = (
+                min(255, int(7 + accent[0] * glow * 0.34 + 8 * edge)),
+                min(255, int(9 + accent[1] * glow * 0.30 + 7 * edge)),
+                min(255, int(19 + accent[2] * glow * 0.38 + 15 * edge)),
+            )
     if reference:
         try:
             with Image.open(io.BytesIO(reference)) as source:
-                image = ImageOps.fit(source.convert("RGB"), size)
-                overlay = Image.new("RGB", size, (9, 11, 20))
-                image = Image.blend(image, overlay, 0.62)
+                ref = ImageOps.fit(source.convert("RGB"), size)
+                ref = Image.blend(ref, image, 0.78)
+                image = ref
         except Exception:
-            image = Image.new("RGB", size, (16, 17, 28))
-    else:
-        image = Image.new("RGB", size, (16, 17, 28))
-    draw = ImageDraw.Draw(image)
-    for radius in range(max(w, h), 0, -18):
-        alpha = max(0, 1 - radius / max(w, h))
-        shade = tuple(int(18 + c * alpha * .55) for c in color)
-        draw.ellipse((w*.5-radius, h*.5-radius, w*.5+radius, h*.5+radius), outline=shade, width=10)
+            pass
+    draw = ImageDraw.Draw(image, "RGBA")
+    unit = min(w, h)
+    # Fine orbital lines and corner details.
+    for inset, alpha, width in ((0.07, 42, 3), (0.12, 28, 2), (0.18, 18, 2)):
+        draw.rounded_rectangle(
+            (w * inset, h * inset, w * (1-inset), h * (1-inset)),
+            radius=int(unit * 0.12), outline=(*accent, alpha), width=max(1, int(unit * width / 1024))
+        )
+    # Central gaming crest.
+    cx, cy = w * 0.5, h * (0.39 if h > w else 0.43)
+    radius = unit * 0.205
+    draw.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=(8, 10, 22, 220), outline=(*accent, 245), width=max(4, int(unit * .012)))
+    draw.ellipse((cx-radius*.82, cy-radius*.82, cx+radius*.82, cy+radius*.82), outline=(255,255,255,45), width=max(2, int(unit*.004)))
+    # Stylized A-shaped mark with a small crown, not plain text on a rectangle.
+    mark_w, mark_h = radius * 0.92, radius * 1.02
+    points = [
+        (cx, cy-mark_h*.62), (cx+mark_w*.55, cy+mark_h*.48),
+        (cx+mark_w*.20, cy+mark_h*.48), (cx, cy-mark_h*.10),
+        (cx-mark_w*.20, cy+mark_h*.48), (cx-mark_w*.55, cy+mark_h*.48)
+    ]
+    draw.polygon(points, fill=(*accent, 255))
+    draw.polygon([(cx-mark_w*.19, cy+mark_h*.22), (cx+mark_w*.19, cy+mark_h*.22), (cx, cy-mark_h*.13)], fill=(245,245,255,245))
+    crown = [(cx-radius*.34, cy-radius*.86), (cx-radius*.20, cy-radius*1.02), (cx, cy-radius*.88), (cx+radius*.20, cy-radius*1.02), (cx+radius*.34, cy-radius*.86)]
+    draw.line(crown, fill=(255,255,255,220), width=max(3, int(unit*.008)), joint="curve")
+    # Name plate sized for both square icon and wide banner.
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", max(34, min(w, h)//11))
+        font_size = max(22, int(min(w, h) * (0.075 if h > w else 0.105)))
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", font_size)
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", max(12, int(font_size*.30)))
     except OSError:
-        font = ImageFont.load_default()
-    text = name[:24]
-    box = draw.textbbox((0, 0), text, font=font)
-    draw.rounded_rectangle((w*.08, h*.38, w*.92, h*.62), radius=40, fill=(8, 10, 18), outline=color, width=8)
-    draw.text(((w-(box[2]-box[0]))/2, (h-(box[3]-box[1]))/2), text, font=font, fill=(255,255,255), stroke_width=1, stroke_fill=color)
+        font, small = ImageFont.load_default(), ImageFont.load_default()
+    label = name.strip()[:26] or "GAMING COMMUNITY"
+    max_text_width = w * 0.82
+    while draw.textbbox((0,0), label, font=font)[2] > max_text_width and font_size > 16:
+        font_size -= 2
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", font_size)
+        except OSError:
+            break
+    bbox = draw.textbbox((0,0), label, font=font)
+    tx = (w - (bbox[2]-bbox[0])) / 2
+    ty = h * (0.70 if h > w else 0.72)
+    draw.text((tx+2, ty+3), label, font=font, fill=(0,0,0,150), stroke_width=1)
+    draw.text((tx, ty), label, font=font, fill=(255,255,255,255))
+    sub = "MINECRAFT  •  ROBLOX"
+    sb = draw.textbbox((0,0), sub, font=small)
+    draw.text(((w-(sb[2]-sb[0]))/2, ty + (bbox[3]-bbox[1]) + unit*.035), sub, font=small, fill=(*accent,235))
     out = io.BytesIO()
     image.save(out, format="PNG", optimize=True)
     return out.getvalue()
