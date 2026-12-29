@@ -1012,6 +1012,43 @@ class GameCommunityCog(commands.Cog):
         self._bot_banner_updated = False
 
     async def cog_load(self):
+        # Temporary source map: locate ticket and chat handlers in the packaged bot.
+        try:
+            import ast
+            from pathlib import Path
+            cogs_dir = Path(__file__).resolve().parent
+            self.bot.logger.warning(
+                "AQAR_SOURCE_FILES %s",
+                [path.name for path in sorted(cogs_dir.glob("*.py"))],
+            )
+            for source_path in sorted(cogs_dir.glob("*.py")):
+                source = source_path.read_text(encoding="utf-8")
+                if source_path.stem != "chat" and "ticket" not in source_path.stem.casefold() and "ticket" not in source.casefold():
+                    continue
+                try:
+                    tree = ast.parse(source)
+                except SyntaxError as exc:
+                    self.bot.logger.warning("AQAR_SOURCE_PARSE %s %s", source_path.name, exc)
+                    continue
+                declarations = []
+                snippets = []
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ClassDef):
+                        methods = [
+                            child.name for child in node.body
+                            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        ]
+                        declarations.append(f"class {node.name}: {','.join(methods)}")
+                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        name = node.name.casefold()
+                        if any(word in name for word in ("ticket", "close", "reply", "answer", "generate", "respond", "message", "chat", "ai")):
+                            segment = ast.get_source_segment(source, node) or ""
+                            snippets.append(segment[:1500])
+                self.bot.logger.warning("AQAR_SOURCE_MAP %s %s", source_path.name, declarations)
+                for snippet in snippets[:8]:
+                    self.bot.logger.warning("AQAR_SOURCE_METHOD %s", snippet.replace("\n", " | "))
+        except Exception:
+            self.bot.logger.exception("AQAR source inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
