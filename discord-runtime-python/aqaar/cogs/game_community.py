@@ -4,9 +4,11 @@ import hashlib
 import io
 import re
 import time
+from urllib.parse import urlsplit
 from collections import defaultdict, deque
 from datetime import timedelta
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -246,17 +248,30 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
 
 
 def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
-                      avatar: bytes | None = None) -> Image.Image:
-    """Landscape welcome card with the actual member avatar and name as the main subjects."""
+                      avatar: bytes | None = None,
+                      background: bytes | None = None) -> Image.Image:
+    """Landscape welcome card using the owner's background plus the real member avatar and name."""
     w,h=size
-    image=Image.new("RGB",size)
-    px=image.load()
-    for y in range(h):
-        for x in range(w):
-            nx=(x-w*.55)/max(1,w*.72)
-            ny=(y-h*.44)/max(1,h*.95)
-            glow=max(0.0,1.0-(nx*nx+ny*ny)**.5)
-            px[x,y]=(int(5+17*glow),int(7+12*glow),int(22+67*glow))
+    image=None
+    if background:
+        try:
+            with Image.open(io.BytesIO(background)) as uploaded:
+                if getattr(uploaded, "n_frames", 1) > 1:
+                    uploaded.seek(0)
+                image=ImageOps.fit(uploaded.convert("RGBA"),size)
+            shade=Image.new("RGBA",size,(5,7,24,105))
+            image=Image.alpha_composite(image,shade).convert("RGB")
+        except Exception:
+            image=None
+    if image is None:
+        image=Image.new("RGB",size)
+        px=image.load()
+        for y in range(h):
+            for x in range(w):
+                nx=(x-w*.55)/max(1,w*.72)
+                ny=(y-h*.44)/max(1,h*.95)
+                glow=max(0.0,1.0-(nx*nx+ny*ny)**.5)
+                px[x,y]=(int(5+17*glow),int(7+12*glow),int(22+67*glow))
     d=ImageDraw.Draw(image,"RGBA")
     # Luxury double frame and corner filigree.
     d.rounded_rectangle((9,9,w-10,h-10),radius=28,outline=(255,192,88,230),width=5)
@@ -299,10 +314,11 @@ def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
 
 
 def make_rex_gif(size=(900, 390), player_name: str | None = None,
-                 avatar: bytes | None = None, footer: str = "SURVIVAL  •  PvP  •  WARS") -> bytes:
+                 avatar: bytes | None = None, footer: str = "SURVIVAL  •  PvP  •  WARS",
+                 background: bytes | None = None) -> bytes:
     """Create a visibly animated looping REX GIF and verify that multiple frames survived encoding."""
     if player_name and size[0] > size[1]:
-        base=make_welcome_base(size,player_name,avatar)
+        base=make_welcome_base(size,player_name,avatar,background)
     else:
         base=Image.open(io.BytesIO(make_rex_art(size))).convert("RGB")
     w,h=size
@@ -356,8 +372,13 @@ def make_rex_gif(size=(900, 390), player_name: str | None = None,
     return payload
 
 
-def make_welcome_art(member: discord.Member, avatar: bytes | None) -> bytes:
-    return make_rex_gif((900,390),player_name=member.display_name,avatar=avatar,footer="")
+def make_welcome_art(
+    member: discord.Member, avatar: bytes | None, background: bytes | None = None
+) -> bytes:
+    return make_rex_gif(
+        (900,390), player_name=member.display_name, avatar=avatar,
+        footer="", background=background
+    )
 
 
 TICKET_REASONS = [
@@ -995,6 +1016,54 @@ class GameCommunityCog(commands.Cog):
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
         self.bot.add_view(RexJoinQuestionsView(self.bot))
+
+    async def _load_custom_welcome_background(self, channel: discord.TextChannel) -> bytes | None:
+        """Load the public owner-selected image marker from the welcome channel topic."""
+        match = re.search(
+            r"\\[AQAR_WELCOME_IMAGE=(https://[^\\]\\s]+)\\]",
+            str(channel.topic or ""),
+        )
+        if not match:
+            return None
+        url = match.group(1)
+        parsed = urlsplit(url)
+        hostname = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not hostname.endswith("blob.vercel-storage.com"):
+            self.bot.logger.warning(
+                "Ignoring untrusted REX welcome image URL in guild %s",
+                channel.guild.id,
+            )
+            return None
+        try:
+            timeout = aiohttp.ClientTimeout(total=8)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(url, allow_redirects=False) as response:
+                    if response.status != 200:
+                        self.bot.logger.warning(
+                            "REX welcome image returned HTTP %s in guild %s",
+                            response.status, channel.guild.id,
+                        )
+                        return None
+                    content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+                    if not content_type.startswith("image/"):
+                        return None
+                    payload = await response.content.read(3 * 1024 * 1024 + 1)
+                    if not payload or len(payload) > 3 * 1024 * 1024:
+                        self.bot.logger.warning(
+                            "REX welcome image exceeds size limit in guild %s",
+                            channel.guild.id,
+                        )
+                        return None
+                    # Confirm Pillow can decode it before using it in the GIF renderer.
+                    with Image.open(io.BytesIO(payload)) as check:
+                        check.verify()
+                    return payload
+        except Exception:
+            self.bot.logger.exception(
+                "Could not load custom REX welcome image for guild %s",
+                channel.guild.id,
+            )
+            return None
 
     async def _log(self, guild: discord.Guild, text: str):
         config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
@@ -1993,9 +2062,13 @@ class GameCommunityCog(commands.Cog):
             except (discord.Forbidden, discord.HTTPException):
                 self.bot.logger.exception("Could not assign the REX member role to %s", member.id)
 
-        welcome=member.guild.get_channel(int(config.get("welcome_channel_id",0)))
+        # Prefer the system channel selected in the AQAR dashboard or via /welcome-channel.
+        welcome = member.guild.system_channel
+        if not isinstance(welcome, discord.TextChannel):
+            welcome = member.guild.get_channel(int(config.get("welcome_channel_id", 0)))
         if isinstance(welcome,discord.TextChannel):
             avatar=None
+            background = await self._load_custom_welcome_background(welcome)
             try:
                 avatar=await member.display_avatar.read()
             except discord.HTTPException:
@@ -2012,7 +2085,7 @@ class GameCommunityCog(commands.Cog):
             card.set_image(url="attachment://rex-welcome.gif")
             try:
                 welcome_file=discord.File(
-                    io.BytesIO(make_welcome_art(member,avatar)),
+                    io.BytesIO(make_welcome_art(member,avatar,background)),
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
