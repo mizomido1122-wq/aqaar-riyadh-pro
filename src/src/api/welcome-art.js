@@ -130,7 +130,7 @@ module.exports = async function welcomeArt(req, res) {
     }
     await discordRequest('/guilds/' + guildId, token, 'PATCH', {
       system_channel_id: channelId,
-      system_channel_flags: 0
+      system_channel_flags: 1
     });
 
     if (oldChannel && oldChannel.id !== channelId) {
