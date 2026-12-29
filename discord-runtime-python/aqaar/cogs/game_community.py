@@ -13,10 +13,10 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 REX = "REX"
 ROLE_NAMES = {
-    "owner": "👑・مالك",
-    "admin": "🛡️・إدارة",
+    "owner": "👑・مالك السيرفر",
+    "admin": "🛡️・إدارة السيرفر",
     "moderator": "🔨・مشرف",
-    "pvp": "⚔️・لاعب PvP",
+    "pvp": "⚔️・مقاتل",
     "war": "🔥・محارب",
     "member": "👤・عضو",
 }
@@ -28,15 +28,39 @@ CATEGORY_EMOJIS = {
     "01 • START HERE":"🧭", "02 • COMMUNITY":"💬", "03 • SURVIVAL & WAR":"⚔️",
     "04 • SUPPORT":"🎫", "05 • STAFF ONLY":"🛡️",
 }
+AR_CATEGORY_NAMES = {
+    "01 • START HERE":"البداية والتعريف",
+    "02 • COMMUNITY":"المجتمع",
+    "03 • SURVIVAL & WAR":"البقاء والحروب",
+    "04 • SUPPORT":"الدعم والتذاكر",
+    "05 • STAFF ONLY":"الإدارة",
+}
 TEXT_EMOJIS = {
     "welcome":"👋", "rules":"📜", "announcements":"📢", "server-guide":"🧭",
     "general-chat":"💬", "introductions":"🙋", "media":"🖼️", "looking-for-team":"🤝",
     "marketplace":"🛒", "survival-chat":"🌲", "pvp-arena-chat":"⚔️", "war-planning":"🗺️",
     "war-results":"🏆", "alliances":"🛡️", "player-reports":"🚨",
     "open-a-ticket":"🎫", "suggestions":"💡", "staff-chat":"🔒", "mod-log":"📋",
-    "join-leave-log":"📥",
+    "join-leave-log":"📥", "admin-panel":"🎛️",
+}
+AR_TEXT_NAMES = {
+    "welcome":"الترحيب", "rules":"القوانين", "announcements":"الإعلانات",
+    "server-guide":"دليل السيرفر", "general-chat":"الدردشة العامة",
+    "introductions":"التعريف بالأعضاء", "media":"الصور والمقاطع",
+    "looking-for-team":"البحث عن فريق", "marketplace":"السوق",
+    "survival-chat":"دردشة البقاء", "pvp-arena-chat":"ساحة القتال",
+    "war-planning":"تخطيط الحروب", "war-results":"نتائج الحروب",
+    "alliances":"التحالفات", "player-reports":"بلاغات اللاعبين",
+    "open-a-ticket":"فتح تذكرة", "suggestions":"الاقتراحات",
+    "staff-chat":"دردشة الإدارة", "mod-log":"سجل الإشراف",
+    "join-leave-log":"سجل الدخول والخروج", "admin-panel":"لوحة الإدارة",
 }
 VOICE_EMOJIS = {"general-voice":"🔊", "pvp-voice":"⚔️", "war-room":"🏰"}
+AR_VOICE_NAMES = {
+    "general-voice":"الصوتية العامة",
+    "pvp-voice":"صوتية القتال",
+    "war-room":"غرفة الحرب",
+}
 
 CHANNELS = {
     "start": {
@@ -57,7 +81,7 @@ CHANNELS = {
     },
     "staff": {
         "category": "05 • STAFF ONLY",
-        "items": ["staff-chat", "mod-log", "join-leave-log"],
+        "items": ["staff-chat", "mod-log", "join-leave-log", "admin-panel"],
     },
 }
 VOICE_CHANNELS = {
@@ -241,14 +265,14 @@ def make_welcome_art(member: discord.Member, avatar: bytes | None) -> bytes:
 
 class MinecraftRegistrationModal(discord.ui.Modal):
     def __init__(self, bot, guild_id: int):
-        super().__init__(title="REX • Player Registration")
+        super().__init__(title="تسجيل لاعب REX")
         self.bot = bot
         self.guild_id = guild_id
         self.player_name = discord.ui.TextInput(
             label="اسمك داخل Minecraft", placeholder="اكتب اسم اللاعب", max_length=32
         )
         self.play_style = discord.ui.TextInput(
-            label="وش أسلوب لعبك؟", placeholder="Survival / PvP / Wars", max_length=40
+            label="وش أسلوب لعبك؟", placeholder="بقاء / قتال / حروب", max_length=40
         )
         self.experience = discord.ui.TextInput(
             label="خبرتك أو هدفك في REX", placeholder="مبتدئ، محترف، بناء، قتال...", max_length=100,
@@ -475,6 +499,85 @@ class TicketCloseView(discord.ui.View):
         await channel.send(f"🗄️ تم إغلاق التذكرة بواسطة {interaction.user.mention}.")
 
 
+class RexAdminPanelView(discord.ui.View):
+    """Persistent admin-only controls. Every callback verifies the caller's permissions."""
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @staticmethod
+    async def _authorized(interaction: discord.Interaction) -> bool:
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            return False
+        if member.id == guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.manage_guild:
+            return True
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        admin_role_id = int(config.get("admin_role_id", 0) or 0)
+        return any(role.id == admin_role_id for role in member.roles)
+
+    @discord.ui.button(
+        label="حوّل السيرفر للعربية",
+        style=discord.ButtonStyle.success,
+        emoji="🇸🇦",
+        custom_id="rex:admin:arabic",
+        row=0,
+    )
+    async def convert_to_arabic(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message("هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True)
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message("تعذر تحميل وحدة إدارة REX.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            changed = await cog.localize_rex_guild(interaction.guild)
+            await interaction.followup.send(
+                "✅ **تم تطبيق العربية على عناصر REX.**\n"
+                f"الأقسام: {changed['categories']} • القنوات: {changed['channels']} • "
+                f"الصوتية: {changed['voice']} • الرتب: {changed['roles']}\n"
+                "لم يتم حذف أي قناة أو رتبة، ولم يتم تغيير العناصر التي لا تخص REX.",
+                ephemeral=True,
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "❌ لم أستطع تغيير بعض الأسماء. تأكد أن رتبة البوت أعلى من رتب REX وتملك Manage Channels وManage Roles.",
+                ephemeral=True,
+            )
+        except Exception:
+            self.bot.logger.exception("REX Arabic conversion failed in guild %s", interaction.guild_id)
+            await interaction.followup.send("حدث خطأ أثناء التحويل. راجع سجل البوت، ولم أحذف أي عنصر.", ephemeral=True)
+
+    @discord.ui.button(
+        label="فحص إعدادات السيرفر",
+        style=discord.ButtonStyle.primary,
+        emoji="🔎",
+        custom_id="rex:admin:status",
+        row=0,
+    )
+    async def inspect_server(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message("هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True)
+            return
+        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
+        required = {
+            "الترحيب": config.get("welcome_channel_id"),
+            "التذاكر": config.get("ticket_category_id"),
+            "سجل الإشراف": config.get("mod_log_channel_id"),
+            "سجل الدخول والخروج": config.get("join_log_channel_id"),
+            "لوحة الإدارة": config.get("admin_panel_channel_id"),
+        }
+        missing = [name for name, value in required.items() if not value or interaction.guild.get_channel(int(value)) is None]
+        lines = [f"• {name}: {'✅ جاهز' if name not in missing else '❌ غير موجود'}" for name in required]
+        await interaction.response.send_message(
+            "**حالة إعدادات REX**\n" + "\n".join(lines),
+            ephemeral=True,
+        )
+
+
 class GameCommunityCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -485,6 +588,7 @@ class GameCommunityCog(commands.Cog):
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
+        self.bot.add_view(RexAdminPanelView(self.bot))
 
     async def _log(self, guild: discord.Guild, text: str):
         config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
@@ -494,6 +598,76 @@ class GameCommunityCog(commands.Cog):
                 await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException:
                 pass
+
+    async def localize_rex_guild(self, guild: discord.Guild) -> dict[str, int]:
+        """Rename only the known REX-managed categories, channels, voice channels and roles."""
+        changed = {"categories": 0, "channels": 0, "voice": 0, "roles": 0}
+        category_targets = {
+            f"{CATEGORY_EMOJIS[key]}・{AR_CATEGORY_NAMES[key]}": {
+                key, f"{CATEGORY_EMOJIS[key]}・{key}", AR_CATEGORY_NAMES[key]
+            }
+            for key in AR_CATEGORY_NAMES
+        }
+        text_targets = {
+            f"{TEXT_EMOJIS[key]}・{AR_TEXT_NAMES[key]}": {
+                key, f"{TEXT_EMOJIS[key]}・{key}", AR_TEXT_NAMES[key]
+            }
+            for key in AR_TEXT_NAMES
+        }
+        voice_targets = {
+            f"{VOICE_EMOJIS[key]}・{AR_VOICE_NAMES[key]}": {
+                key, f"{VOICE_EMOJIS[key]}・{key}", AR_VOICE_NAMES[key]
+            }
+            for key in AR_VOICE_NAMES
+        }
+
+        for channel in tuple(guild.categories):
+            for target, aliases in category_targets.items():
+                if channel.name in aliases and channel.name != target:
+                    await channel.edit(name=target, reason="REX تحويل أقسام السيرفر للعربية")
+                    changed["categories"] += 1
+                    break
+
+        for channel in tuple(guild.text_channels):
+            for target, aliases in text_targets.items():
+                if channel.name in aliases and channel.name != target:
+                    await channel.edit(name=target, reason="REX تحويل قنوات السيرفر للعربية")
+                    changed["channels"] += 1
+                    break
+
+        for channel in tuple(guild.voice_channels):
+            for target, aliases in voice_targets.items():
+                if channel.name in aliases and channel.name != target:
+                    await channel.edit(name=target, reason="REX تحويل القنوات الصوتية للعربية")
+                    changed["voice"] += 1
+                    break
+
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        role_targets = {
+            "owner_role_id": ROLE_NAMES["owner"],
+            "admin_role_id": ROLE_NAMES["admin"],
+            "moderator_role_id": ROLE_NAMES["moderator"],
+            "pvp_role_id": ROLE_NAMES["pvp"],
+            "war_role_id": ROLE_NAMES["war"],
+            "member_role_id": ROLE_NAMES["member"],
+        }
+        for key, target in role_targets.items():
+            role_id = int(config.get(key, 0) or 0)
+            role = guild.get_role(role_id) if role_id else None
+            if role and role.name != target:
+                await role.edit(name=target, reason="REX تحويل أسماء الرتب للعربية")
+                changed["roles"] += 1
+
+        # Arabic presence/nickname. Keep the REX server name unchanged.
+        bot_member = guild.me
+        if bot_member and bot_member.nick != "ريكس・مساعد السيرفر":
+            try:
+                await bot_member.edit(nick="ريكس・مساعد السيرفر", reason="REX تعريب اسم البوت")
+            except discord.Forbidden:
+                self.bot.logger.info("Could not change REX bot nickname in guild %s", guild.id)
+
+        await self.bot.db.set_setting(guild.id, "rex_language", "ar")
+        return changed
 
     async def _ensure_role(self, guild: discord.Guild, key: str, colour: int, permissions=None):
         name = ROLE_NAMES[key]
@@ -520,22 +694,32 @@ class GameCommunityCog(commands.Cog):
         return role
 
     async def _ensure_category(self, guild: discord.Guild, name: str, overwrites):
-        label = f"{CATEGORY_EMOJIS.get(name,'📁')}・{name}"
-        category = discord.utils.get(guild.categories,name=label) or discord.utils.get(guild.categories,name=name)
+        label = f"{CATEGORY_EMOJIS.get(name,'📁')}・{AR_CATEGORY_NAMES.get(name,name)}"
+        old_label = f"{CATEGORY_EMOJIS.get(name,'📁')}・{name}"
+        category = (
+            discord.utils.get(guild.categories,name=label)
+            or discord.utils.get(guild.categories,name=old_label)
+            or discord.utils.get(guild.categories,name=name)
+        )
         if category is None:
-            category = await guild.create_category(label,overwrites=overwrites,reason="REX server setup")
+            category = await guild.create_category(label,overwrites=overwrites,reason="REX إعداد أقسام السيرفر")
         else:
-            await category.edit(name=label,overwrites=overwrites,reason="REX decorated categories and permissions")
+            await category.edit(name=label,overwrites=overwrites,reason="REX تحديث الأقسام والصلاحيات")
         return category
 
     async def _ensure_text(self, guild, category, name, slowmode=0):
-        label = f"{TEXT_EMOJIS.get(name,'🎮')}・{name}"
-        channel = discord.utils.get(guild.text_channels,name=label) or discord.utils.get(guild.text_channels,name=name)
+        label = f"{TEXT_EMOJIS.get(name,'🎮')}・{AR_TEXT_NAMES.get(name,name)}"
+        old_label = f"{TEXT_EMOJIS.get(name,'🎮')}・{name}"
+        channel = (
+            discord.utils.get(guild.text_channels,name=label)
+            or discord.utils.get(guild.text_channels,name=old_label)
+            or discord.utils.get(guild.text_channels,name=name)
+        )
         created = False
         if channel is None:
             channel = await guild.create_text_channel(
                 label,category=category,overwrites=category.overwrites,
-                slowmode_delay=slowmode,reason="REX server setup"
+                slowmode_delay=slowmode,reason="REX إنشاء قناة"
             )
             created = True
         else:
@@ -546,15 +730,20 @@ class GameCommunityCog(commands.Cog):
                 changes["category"]=category
                 changes["sync_permissions"]=True
             if changes:
-                await channel.edit(reason="REX decorated channel layout",**changes)
+                await channel.edit(reason="REX تحديث اسم القناة والقسم",**changes)
         return channel,created
 
     async def _ensure_voice(self, guild, category, name):
-        label=f"{VOICE_EMOJIS.get(name,'🔊')}・{name}"
-        channel=discord.utils.get(guild.voice_channels,name=label) or discord.utils.get(guild.voice_channels,name=name)
+        label=f"{VOICE_EMOJIS.get(name,'🔊')}・{AR_VOICE_NAMES.get(name,name)}"
+        old_label=f"{VOICE_EMOJIS.get(name,'🔊')}・{name}"
+        channel=(
+            discord.utils.get(guild.voice_channels,name=label)
+            or discord.utils.get(guild.voice_channels,name=old_label)
+            or discord.utils.get(guild.voice_channels,name=name)
+        )
         if channel is None:
             channel=await guild.create_voice_channel(label,category=category,overwrites=category.overwrites,
-                                                      reason="REX server setup")
+                                                      reason="REX إنشاء قناة صوتية")
         else:
             changes={}
             if channel.name != label:
@@ -563,7 +752,7 @@ class GameCommunityCog(commands.Cog):
                 changes["category"]=category
                 changes["sync_permissions"]=True
             if changes:
-                await channel.edit(reason="REX decorated voice channel layout",**changes)
+                await channel.edit(reason="REX تحديث اسم القناة الصوتية والقسم",**changes)
         return channel
 
     async def setup_rex(
@@ -675,6 +864,18 @@ class GameCommunityCog(commands.Cog):
             for name in names:
                 await self._ensure_voice(guild, category, name)
 
+        admin_panel = channel_map["admin-panel"]
+        admin_panel_overwrites = {
+            everyone: discord.PermissionOverwrite(view_channel=False),
+            owner_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+            admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+        }
+        if bot_member:
+            admin_panel_overwrites[bot_member] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, manage_channels=True, read_message_history=True
+            )
+        await admin_panel.edit(overwrites=admin_panel_overwrites, reason="REX لوحة خاصة بالمالك والإدارة فقط")
+
         # Publish REX's automatically generated server icon.
         icon = make_rex_art((1024, 1024))
         if guild.name != REX or not guild.icon:
@@ -695,10 +896,42 @@ class GameCommunityCog(commands.Cog):
             "mod_log_channel_id": channel_map["mod-log"].id,
             "join_log_channel_id": channel_map["join-leave-log"].id,
             "ticket_panel_channel_id": channel_map["open-a-ticket"].id,
+            "admin_panel_channel_id": channel_map["admin-panel"].id,
         }
         old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
         self.bot.add_view(MinecraftRegistrationView(self.bot, guild.id))
+
+        admin_panel_embed = discord.Embed(
+            title="🎛️ لوحة إدارة REX",
+            description=(
+                "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
+                "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
+                "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
+                "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
+            ),
+            colour=discord.Colour(0x7652D6)
+        )
+        admin_panel_embed.set_footer(text="REX • لوحة تحكم إدارية خاصة")
+        try:
+            old_admin_message = None
+            if old_config.get("admin_panel_message_id"):
+                try:
+                    old_admin_message = await admin_panel.fetch_message(int(old_config["admin_panel_message_id"]))
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
+                    old_admin_message = None
+            if old_admin_message:
+                await old_admin_message.edit(embed=admin_panel_embed, view=RexAdminPanelView(self.bot))
+                admin_panel_message_id = old_admin_message.id
+            else:
+                new_admin_message = await admin_panel.send(
+                    embed=admin_panel_embed, view=RexAdminPanelView(self.bot)
+                )
+                admin_panel_message_id = new_admin_message.id
+            config["admin_panel_message_id"] = admin_panel_message_id
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        except discord.HTTPException:
+            self.bot.logger.exception("Could not publish REX admin panel")
 
         ticket_channel = channel_map["open-a-ticket"]
         ticket_embed = discord.Embed(
@@ -752,8 +985,8 @@ class GameCommunityCog(commands.Cog):
         welcome = channel_map["welcome"]
         try:
             panel = discord.Embed(
-                title="WELCOME TO REX",
-                description="**REX** مجتمع Minecraft للسيرفايفل وPvP والحروب والتحالفات.\n"
+                title="أهلاً بك في REX",
+                description="**REX** مجتمع ماينكرافت للبقاء والقتال والحروب والتحالفات.\n"
                             "سجّل اسمك داخل اللعبة واختر أسلوبك لفتح قنوات المجتمع.",
                 colour=discord.Colour(0x7652D6)
             )
@@ -780,6 +1013,16 @@ class GameCommunityCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
+        try:
+            await self.bot.change_presence(
+                status=discord.Status.online,
+                activity=discord.Activity(
+                    type=discord.ActivityType.watching,
+                    name="سيرفر REX | ماينكرافت"
+                ),
+            )
+        except discord.HTTPException:
+            self.bot.logger.warning("Could not update the Arabic REX bot activity")
         for guild in self.bot.guilds:
             if guild.id in self._restored:
                 continue
