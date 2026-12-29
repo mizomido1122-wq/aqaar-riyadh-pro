@@ -220,10 +220,14 @@ class MinecraftRegistrationView(discord.ui.View):
         super().__init__(timeout=None)
         self.bot = bot
         self.guild_id = guild_id
+        button = discord.ui.Button(
+            label="ابدأ التسجيل", style=discord.ButtonStyle.success, emoji="⚔️",
+            custom_id=f"rex:minecraft:register:{guild_id}"
+        )
+        button.callback = self.register
+        self.add_item(button)
 
-    @discord.ui.button(label="ابدأ التسجيل", style=discord.ButtonStyle.success,
-                       emoji="⚔️", custom_id="rex:minecraft:register")
-    async def register(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def register(self, interaction: discord.Interaction):
         guild_id = interaction.guild_id or self.guild_id
         await interaction.response.send_modal(MinecraftRegistrationModal(self.bot, guild_id))
 
