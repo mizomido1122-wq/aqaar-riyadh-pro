@@ -21,8 +21,11 @@ ROLE_NAMES = {
     "member": "👤・عضو",
 }
 OLD_ROLE_NAMES = {
-    "admin": ["REX • Admin"], "moderator": ["REX • Moderator"],
-    "pvp": ["REX • PvP"], "war": ["REX • Warrior"], "member": ["REX • Member"],
+    "admin": ["REX • Admin"],
+    "moderator": ["REX • Moderator"],
+    "pvp": ["REX • PvP", "⚔️・لاعب PvP"],
+    "war": ["REX • Warrior"],
+    "member": ["REX • Member"],
 }
 CATEGORY_EMOJIS = {
     "01 • START HERE":"🧭", "02 • COMMUNITY":"💬", "03 • SURVIVAL & WAR":"⚔️",
@@ -505,8 +508,7 @@ class RexAdminPanelView(discord.ui.View):
         super().__init__(timeout=None)
         self.bot = bot
 
-    @staticmethod
-    async def _authorized(interaction: discord.Interaction) -> bool:
+    async def _authorized(self, interaction: discord.Interaction) -> bool:
         guild = interaction.guild
         member = interaction.user if isinstance(interaction.user, discord.Member) else None
         if guild is None or member is None:
