@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import time
@@ -9,7 +10,7 @@ from datetime import timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 REX = "REX"
 ROLE_NAMES = {
@@ -147,9 +148,21 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
         s = max(12, unit // (18 + i % 4))
         draw.rectangle((bx, by, bx + s, by + s), fill=(123, 75, 255, 28), outline=(183, 151, 255, 55), width=2)
 
-    # Angular arena crest, crowned in gold with crossed swords.
+    # Ornate royal medallion rings behind the REX shield.
     cx, cy = w * .5, h * (.43 if player_name else .48)
     radius = unit * (.27 if player_name else .32)
+    for scale, alpha, width in ((1.27,48,2),(1.16,95,3),(1.08,130,2)):
+        rr=radius*scale
+        draw.ellipse((cx-rr,cy-rr,cx+rr,cy+rr),outline=(255,190,76,alpha),width=max(1,unit*width//1024))
+    for angle_index in range(24):
+        import math
+        theta=(math.tau*angle_index)/24
+        orbit=radius*1.19
+        px=cx+math.cos(theta)*orbit
+        py=cy+math.sin(theta)*orbit
+        dot=max(2,unit//190)
+        draw.ellipse((px-dot,py-dot,px+dot,py+dot),fill=(255,208,125,150))
+    # Angular arena crest, crowned in gold with crossed swords.
     shield = [
         (cx, cy - radius), (cx + radius * .78, cy - radius * .62),
         (cx + radius * .66, cy + radius * .30), (cx, cy + radius),
@@ -224,46 +237,119 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
     return out.getvalue()
 
 
+def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
+                      avatar: bytes | None = None) -> Image.Image:
+    """Landscape welcome card with the actual member avatar and name as the main subjects."""
+    w,h=size
+    image=Image.new("RGB",size)
+    px=image.load()
+    for y in range(h):
+        for x in range(w):
+            nx=(x-w*.55)/max(1,w*.72)
+            ny=(y-h*.44)/max(1,h*.95)
+            glow=max(0.0,1.0-(nx*nx+ny*ny)**.5)
+            px[x,y]=(int(5+17*glow),int(7+12*glow),int(22+67*glow))
+    d=ImageDraw.Draw(image,"RGBA")
+    # Luxury double frame and corner filigree.
+    d.rounded_rectangle((9,9,w-10,h-10),radius=28,outline=(255,192,88,230),width=5)
+    d.rounded_rectangle((23,23,w-24,h-24),radius=22,outline=(164,112,255,165),width=2)
+    for i in range(7):
+        x=35+i*17
+        d.line((x,30,x+14,18,x+28,30),fill=(255,205,123,160),width=2)
+        d.line((w-x,30,w-x-14,18,w-x-28,30),fill=(255,205,123,160),width=2)
+    # Avatar is large and unmistakable, with several metallic rings.
+    side=int(h*.57)
+    ax,ay=int(w*.105),int((h-side)/2)
+    if avatar:
+        try:
+            with Image.open(io.BytesIO(avatar)) as src:
+                face=ImageOps.fit(src.convert("RGBA"),(side,side))
+            mask=Image.new("L",(side,side),0)
+            ImageDraw.Draw(mask).ellipse((0,0,side-1,side-1),fill=255)
+            image.paste(face,(ax,ay),mask)
+        except Exception:
+            d.ellipse((ax,ay,ax+side,ay+side),fill=(40,30,80,255))
+    else:
+        d.ellipse((ax,ay,ax+side,ay+side),fill=(40,30,80,255))
+    d=ImageDraw.Draw(image,"RGBA")
+    for inset,color,width in ((-9,(255,195,93,255),7),(-17,(177,127,255,235),3),(-25,(255,220,151,120),2)):
+        d.ellipse((ax+inset,ay+inset,ax+side-inset,ay+side-inset),outline=color,width=width)
+    # Right side: REX insignia and large player name.
+    rx=int(w*.43)
+    d.text((rx,int(h*.16)),"REX",font=_font(int(h*.29)),fill=(255,249,237,255),
+           stroke_width=3,stroke_fill=(108,63,204,255))
+    name=(player_name or "PLAYER").strip()[:32]
+    name_font=_font(max(20,int(h*.105)))
+    while d.textbbox((0,0),name,font=name_font)[2] > w*.49 and getattr(name_font,"size",20)>15:
+        name_font=_font(name_font.size-2)
+    d.rounded_rectangle((rx,int(h*.58),w*.93,int(h*.80)),radius=12,
+                        fill=(7,8,27,210),outline=(255,192,88,225),width=2)
+    d.text((rx+14,int(h*.605)),name,font=name_font,fill=(255,255,255,255))
+    d.text((rx,int(h*.86)),"SURVIVAL  •  PvP  •  WARS",font=_font(max(12,int(h*.048)),False),
+           fill=(206,178,255,255))
+    return image
+
+
 def make_rex_gif(size=(900, 390), player_name: str | None = None,
                  avatar: bytes | None = None, footer: str = "SURVIVAL  •  PvP  •  WARS") -> bytes:
-    """Build a compact looping REX animation locally with Pillow."""
-    base = Image.open(io.BytesIO(make_rex_art(size, player_name, avatar))).convert("RGB")
-    w, h = size
-    # A dedicated lower plaque makes ticket banners read as support artwork, not a generic welcome.
-    if footer:
-        plaque = ImageDraw.Draw(base, "RGBA")
-        y0 = int(h * .86)
-        plaque.rounded_rectangle((w*.12,y0,w*.88,h*.975),radius=int(min(size)*.025),
-                                 fill=(5,6,22,225),outline=(255,190,76,225),width=max(2,min(size)//220))
-        font = _font(max(13,int(min(size)*.031)),False)
-        box = plaque.textbbox((0,0),footer,font=font)
-        text_width = box[2]-box[0]
-        plaque.text(((w-text_width)/2,y0+(h*.115-(box[3]-box[1]))/2-box[1]),
-                    footer,font=font,fill=(255,211,139,255))
-    frames = []
-    for frame_no in range(8):
-        overlay = Image.new("RGBA", size, (0,0,0,0))
-        d = ImageDraw.Draw(overlay, "RGBA")
-        sweep_x = int(-w*.30 + w*1.55*frame_no/7)
-        d.polygon([(sweep_x,0),(sweep_x+w*.10,0),(sweep_x-w*.18,h),(sweep_x-w*.30,h)],
-                  fill=(170,122,255,30))
-        pulse = 110 + int(70*(0.5+0.5*__import__("math").sin(frame_no*.9)))
-        d.rounded_rectangle((w*.025,h*.055,w*.975,h*.945),radius=int(min(size)*.05),
-                            outline=(255,190,76,pulse),width=max(2,min(size)//180))
-        for i in range(12):
-            x=(i*113+frame_no*29)%w
-            y=(i*67+frame_no*17)%h
-            r=max(2,min(size)//210)
-            d.ellipse((x-r,y-r,x+r,y+r),fill=(226,207,255,185))
+    """Create a visibly animated looping REX GIF and verify that multiple frames survived encoding."""
+    if player_name and size[0] > size[1]:
+        base=make_welcome_base(size,player_name,avatar)
+    else:
+        base=Image.open(io.BytesIO(make_rex_art(size))).convert("RGB")
+    w,h=size
+    if footer and not player_name:
+        plaque=ImageDraw.Draw(base,"RGBA")
+        y0=int(h*.84)
+        plaque.rounded_rectangle((w*.10,y0,w*.90,h*.975),radius=int(min(size)*.025),
+                                 fill=(5,6,22,238),outline=(255,190,76,255),width=max(2,min(size)//180))
+        font=_font(max(13,int(min(size)*.031)),False)
+        box=plaque.textbbox((0,0),footer,font=font)
+        plaque.text(((w-(box[2]-box[0]))/2,y0+4-box[1]),footer,font=font,fill=(255,222,157,255))
+    frames=[]
+    import math
+    for frame_no in range(16):
+        phase=frame_no/15
+        overlay=Image.new("RGBA",size,(0,0,0,0))
+        glow=Image.new("RGBA",size,(0,0,0,0))
+        gd=ImageDraw.Draw(glow,"RGBA")
+        d=ImageDraw.Draw(overlay,"RGBA")
+        # Bright moving energy slash with a broad glow and a sharp white-gold core.
+        sweep_x=int(-w*.38+(w*1.76)*phase)
+        slash=[(sweep_x,0),(sweep_x+w*.12,0),(sweep_x-w*.25,h),(sweep_x-w*.38,h)]
+        gd.polygon(slash,fill=(150,94,255,155))
+        glow=glow.filter(ImageFilter.GaussianBlur(radius=max(5,int(min(size)*.045))))
+        overlay=Image.alpha_composite(glow,overlay)
+        d=ImageDraw.Draw(overlay,"RGBA")
+        d.polygon(slash,fill=(168,119,255,85))
+        core_x=sweep_x+w*.045
+        d.line((core_x,0,core_x-w*.27,h),fill=(255,225,165,220),width=max(3,min(size)//85))
+        d.line((core_x+7,0,core_x-w*.27+7,h),fill=(255,255,255,155),width=max(1,min(size)//220))
+        pulse=115+int(115*(.5+.5*math.sin(frame_no*math.pi/4)))
+        d.rounded_rectangle((w*.025,h*.045,w*.975,h*.955),radius=int(min(size)*.05),
+                            outline=(255,190,76,pulse),width=max(3,min(size)//105))
+        # Moving sparks travel diagonally across the artwork.
+        for i in range(22):
+            x=(i*127+frame_no*43)%w
+            y=(i*71+frame_no*27)%h
+            r=max(2,min(size)//180)
+            d.ellipse((x-r,y-r,x+r,y+r),fill=(255,224,166,220))
+            if i%4==0:
+                d.line((x-r*3,y,x+r*3,y),fill=(195,158,255,190),width=2)
+                d.line((x,y-r*3,x,y+r*3),fill=(195,158,255,190),width=2)
         frames.append(Image.alpha_composite(base.convert("RGBA"),overlay).convert("RGB"))
     output=io.BytesIO()
     frames[0].save(output,format="GIF",save_all=True,append_images=frames[1:],
-                   duration=150,loop=0,optimize=True,disposal=2)
-    return output.getvalue()
+                   duration=105,loop=0,optimize=False,disposal=2)
+    payload=output.getvalue()
+    with Image.open(io.BytesIO(payload)) as check:
+        if getattr(check,"n_frames",1)<2:
+            raise RuntimeError("REX GIF encoder produced a static image instead of an animation")
+    return payload
 
 
 def make_welcome_art(member: discord.Member, avatar: bytes | None) -> bytes:
-    return make_rex_gif((900, 390), player_name=member.display_name, avatar=avatar)
+    return make_rex_gif((900,390),player_name=member.display_name,avatar=avatar,footer="")
 
 
 class MinecraftRegistrationModal(discord.ui.Modal):
@@ -554,6 +640,32 @@ class RexAdminPanelView(discord.ui.View):
             await interaction.followup.send("حدث خطأ أثناء التحويل. راجع سجل البوت، ولم أحذف أي عنصر.", ephemeral=True)
 
     @discord.ui.button(
+        label="تحديث صور REX",
+        style=discord.ButtonStyle.secondary,
+        emoji="🖼️",
+        custom_id="rex:admin:refresh_branding",
+        row=0,
+    )
+    async def refresh_branding(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message("هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True)
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message("تعذر تحميل وحدة إدارة REX.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await cog.refresh_rex_branding(
+            interaction.guild, force=True, update_bot_avatar=True
+        )
+        await interaction.followup.send(
+            "✅ اكتمل تحديث صور REX.\n"
+            f"صورة السيرفر: {'تم تحديثها' if result['server_icon'] else 'لم تتغير'}\n"
+            f"صورة حساب البوت: {'تم تحديثها' if result['bot_avatar'] else 'تعذر تحديثها أو لم تتغير'}",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
         label="فحص إعدادات السيرفر",
         style=discord.ButtonStyle.primary,
         emoji="🔎",
@@ -586,6 +698,7 @@ class GameCommunityCog(commands.Cog):
         self._restored: set[int] = set()
         self._message_bursts = defaultdict(deque)
         self._join_bursts = defaultdict(deque)
+        self._bot_avatar_updated = False
 
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
@@ -670,6 +783,35 @@ class GameCommunityCog(commands.Cog):
 
         await self.bot.db.set_setting(guild.id, "rex_language", "ar")
         return changed
+
+    async def refresh_rex_branding(
+        self, guild: discord.Guild, force: bool = False, update_bot_avatar: bool = False
+    ) -> dict[str, bool]:
+        icon_data=make_rex_art((1024,1024))
+        signature=hashlib.sha256(icon_data).hexdigest()
+        result={"server_icon":False,"bot_avatar":False}
+        stored=await self.bot.db.get_setting(guild.id,"rex_server_icon_signature")
+        if force or stored!=signature:
+            await guild.edit(
+                icon=icon_data,
+                reason="REX تحديث شعار سيرفر ماينكرافت"
+            )
+            await self.bot.db.set_setting(guild.id,"rex_server_icon_signature",signature)
+            result["server_icon"]=True
+
+        if update_bot_avatar and self.bot.user is not None:
+            stored_bot=await self.bot.db.get_setting(guild.id,"rex_bot_avatar_signature")
+            if force or stored_bot!=signature:
+                try:
+                    await self.bot.user.edit(avatar=icon_data)
+                    await self.bot.db.set_setting(guild.id,"rex_bot_avatar_signature",signature)
+                    self._bot_avatar_updated=True
+                    result["bot_avatar"]=True
+                except (discord.Forbidden,discord.HTTPException,ValueError):
+                    self.bot.logger.exception("Could not update the global REX bot avatar")
+            else:
+                self._bot_avatar_updated=True
+        return result
 
     async def _ensure_admin_panel(self, guild: discord.Guild, config: dict) -> None:
         """Create or refresh the private admin-only REX control panel on existing servers."""
@@ -964,16 +1106,12 @@ class GameCommunityCog(commands.Cog):
             )
         await admin_panel.edit(overwrites=admin_panel_overwrites, reason="REX لوحة خاصة بالمالك والإدارة فقط")
 
-        # Publish REX's automatically generated server icon.
-        icon = make_rex_art((1024, 1024))
-        if guild.name != REX or not guild.icon:
-            await guild.edit(name=REX, icon=icon, verification_level=discord.VerificationLevel.high,
+        # Refresh the REX server icon and the bot's own Discord profile avatar.
+        await self.refresh_rex_branding(guild,force=True,update_bot_avatar=True)
+        if guild.name != REX:
+            await guild.edit(name=REX,verification_level=discord.VerificationLevel.high,
                              explicit_content_filter=discord.ContentFilter.all_members,
                              reason="REX Minecraft PvP server setup")
-        else:
-            await guild.edit(icon=icon, verification_level=discord.VerificationLevel.high,
-                             explicit_content_filter=discord.ContentFilter.all_members,
-                             reason="REX server branding")
 
         config = {
             "owner_role_id": owner_role.id,
@@ -987,8 +1125,10 @@ class GameCommunityCog(commands.Cog):
             "admin_panel_channel_id": channel_map["admin-panel"].id,
         }
         old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        for preserved_key in ("ticket_panel_message_id","admin_panel_message_id","welcome_panel_message_id"):
+            if old_config.get(preserved_key):
+                config[preserved_key]=old_config[preserved_key]
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
-        self.bot.add_view(MinecraftRegistrationView(self.bot, guild.id))
 
         admin_panel_embed = discord.Embed(
             title="🎛️ لوحة إدارة REX",
@@ -1073,26 +1213,53 @@ class GameCommunityCog(commands.Cog):
         welcome = channel_map["welcome"]
         try:
             panel = discord.Embed(
-                title="أهلاً بك في REX",
-                description="**REX** مجتمع ماينكرافت للبقاء والقتال والحروب والتحالفات.\n"
-                            "سجّل اسمك داخل اللعبة واختر أسلوبك لفتح قنوات المجتمع.",
+                title="🎉 أهلاً بك في REX",
+                description="سيرفر ماينكرافت للبقاء والقتال والحروب والتحالفات.\n"
+                            "نورت السيرفر، ونتمنى لك تجربة ممتعة!",
                 colour=discord.Colour(0x7652D6)
             )
             panel.set_image(url="attachment://rex-banner.gif")
-            await welcome.send(
-                embed=panel,
-                file=discord.File(io.BytesIO(make_rex_gif((900, 390))), filename="rex-banner.gif"),
-                view=MinecraftRegistrationView(self.bot, guild.id)
+            old_welcome_panel=None
+            if old_config.get("welcome_panel_message_id"):
+                try:
+                    old_welcome_panel=await welcome.fetch_message(int(old_config["welcome_panel_message_id"]))
+                except (discord.NotFound,discord.Forbidden,discord.HTTPException,ValueError):
+                    old_welcome_panel=None
+            if old_welcome_panel is None:
+                try:
+                    async for candidate in welcome.history(limit=60):
+                        if candidate.author.id==self.bot.user.id and any(
+                            embed.title and ("WELCOME TO REX" in embed.title or "أهلاً بك في REX" in embed.title)
+                            for embed in candidate.embeds
+                        ):
+                            old_welcome_panel=candidate
+                            break
+                except discord.HTTPException:
+                    self.bot.logger.warning("Could not scan for the previous REX welcome panel")
+            banner_file=discord.File(
+                io.BytesIO(make_rex_gif((900,390),footer="REX • MINECRAFT • PvP")),
+                filename="rex-banner.gif"
             )
+            if old_welcome_panel:
+                await old_welcome_panel.edit(embed=panel,attachments=[banner_file],view=None)
+                welcome_panel_id=old_welcome_panel.id
+            else:
+                new_welcome_panel=await welcome.send(
+                    embed=panel,file=banner_file,
+                    allowed_mentions=discord.AllowedMentions.none()
+                )
+                welcome_panel_id=new_welcome_panel.id
+            config["welcome_panel_message_id"]=welcome_panel_id
+            await self.bot.db.set_setting(guild.id,"rex_setup_config",config)
         except discord.HTTPException:
-            self.bot.logger.exception("Could not publish REX welcome panel for guild %s", guild.id)
+            self.bot.logger.exception("Could not publish REX welcome panel for guild %s",guild.id)
 
         target = announce_channel or welcome
         try:
             await target.send(
                 "✅ **تم تجهيز سيرفر REX**\n"
-                "Minecraft فقط • Survival • PvP • Wars • Alliances • Support • Tickets • Anti-Spam.\n"
-                "القنوات القديمة لم تُحذف. التسجيل متاح من لوحة الترحيب."
+                "ماينكرافت • البقاء • القتال • الحروب • التحالفات • الدعم • التذاكر والحماية.\n"
+                "تُضاف رتبة العضو تلقائيًا عند دخوله."
             )
         except discord.HTTPException:
             pass
@@ -1116,7 +1283,10 @@ class GameCommunityCog(commands.Cog):
                 continue
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
             if config:
-                self.bot.add_view(MinecraftRegistrationView(self.bot, guild.id))
+                try:
+                    await self.refresh_rex_branding(guild,update_bot_avatar=True)
+                except (discord.Forbidden,discord.HTTPException):
+                    self.bot.logger.exception("Could not refresh REX branding in guild %s",guild.id)
                 try:
                     await self._ensure_admin_panel(guild, config)
                 except (discord.Forbidden, discord.HTTPException):
@@ -1128,45 +1298,53 @@ class GameCommunityCog(commands.Cog):
         config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config") or {}
         if not config:
             return
-        now = time.monotonic()
-        joins = self._join_bursts[member.guild.id]
+        now=time.monotonic()
+        joins=self._join_bursts[member.guild.id]
         joins.append(now)
-        while joins and now - joins[0] > 20:
+        while joins and now-joins[0]>20:
             joins.popleft()
-        if len(joins) >= 6:
-            await self._log(member.guild, f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام وتحقق من الحسابات الجديدة.")
+        if len(joins)>=6:
+            await self._log(member.guild,
+                f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام.")
             joins.clear()
-        welcome = member.guild.get_channel(int(config.get("welcome_channel_id", 0)))
-        if isinstance(welcome, discord.TextChannel):
-            avatar = None
+
+        # Give every newcomer the regular member role immediately; no registration button or DM is needed.
+        member_role_id=int(config.get("member_role_id",0) or 0)
+        member_role=member.guild.get_role(member_role_id) if member_role_id else None
+        if member_role and member_role not in member.roles:
             try:
-                avatar = await member.display_avatar.read()
+                await member.add_roles(member_role,reason="REX welcome auto-role")
+            except (discord.Forbidden,discord.HTTPException):
+                self.bot.logger.exception("Could not assign the REX member role to %s",member.id)
+
+        welcome=member.guild.get_channel(int(config.get("welcome_channel_id",0)))
+        if isinstance(welcome,discord.TextChannel):
+            avatar=None
+            try:
+                avatar=await member.display_avatar.read()
             except discord.HTTPException:
-                pass
-            card = discord.Embed(
-                title=f"أهلاً بك في REX، {member.display_name}",
-                description=f"{member.mention} دخل مجتمع Minecraft. اضغط **ابدأ التسجيل** وأجب عن الأسئلة لفتح القنوات.",
+                self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
+            card=discord.Embed(
+                title="🎉 عضو جديد انضم إلى REX!",
+                description=f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب.",
                 colour=discord.Colour(0x7652D6)
             )
+            card.set_author(name=f"أهلاً بك يا {member.display_name}",icon_url=member.display_avatar.url)
             card.set_image(url="attachment://rex-welcome.gif")
             try:
+                welcome_file=discord.File(
+                    io.BytesIO(make_welcome_art(member,avatar)),
+                    filename="rex-welcome.gif"
+                )
                 await welcome.send(
                     embed=card,
-                    file=discord.File(io.BytesIO(make_welcome_art(member, avatar)), filename="rex-welcome.gif"),
-                    view=MinecraftRegistrationView(self.bot, member.guild.id),
-                    allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)
+                    file=welcome_file,
+                    allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
                 )
-            except discord.HTTPException:
-                self.bot.logger.exception("Could not send REX welcome card for member %s", member.id)
-        try:
-            dm = discord.Embed(
-                title="أهلاً بك في REX",
-                description="اختر أسلوب لعبك وسجّل اسمك داخل Minecraft لفتح قنوات السيرفايفل وPvP والحروب."
-            )
-            await member.send(embed=dm, view=MinecraftRegistrationView(self.bot, member.guild.id))
-        except (discord.Forbidden, discord.HTTPException):
-            pass
-        await self._log(member.guild, f"📥 انضم {member.mention} إلى REX.")
+                self.bot.logger.info("REX animated welcome sent for member %s in guild %s",member.id,member.guild.id)
+            except (discord.HTTPException,ValueError):
+                self.bot.logger.exception("Could not send REX welcome card for member %s",member.id)
+        await self._log(member.guild,f"📥 انضم {member.mention} إلى REX.")
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
