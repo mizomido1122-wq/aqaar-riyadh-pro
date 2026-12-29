@@ -1144,6 +1144,48 @@ class GameCommunityCog(commands.Cog):
         self._pending_ticket_replies: dict[int, asyncio.Task] = {}
 
     async def cog_load(self):
+        # Temporary diagnostics to capture the existing /setup implementation.
+        try:
+            import ast
+            from pathlib import Path
+            app_root = Path(__file__).resolve().parents[1]
+            targets = (
+                (app_root / "cogs" / "setup.py", {"SetupCog"}, {"setup", "_publish_ticket_panel"}),
+                (app_root / "templates.py", set(), {"build_template"}),
+                (app_root / "views.py", set(), {"TicketPanelView", "TicketOpenModal", "TicketControlView"}),
+            )
+            for path, classes, names in targets:
+                if not path.exists():
+                    continue
+                source = path.read_text(encoding="utf-8")
+                tree = ast.parse(source)
+                for node in ast.walk(tree):
+                    selected = (
+                        isinstance(node, ast.ClassDef) and node.name in names
+                    ) or (
+                        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and node.name in names
+                    )
+                    if not selected:
+                        continue
+                    if classes and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        parent_class = next(
+                            (parent for parent in ast.walk(tree)
+                             if isinstance(parent, ast.ClassDef) and node in parent.body),
+                            None,
+                        )
+                        if parent_class is None or parent_class.name not in classes:
+                            continue
+                    snippet = ast.get_source_segment(source, node) or ""
+                    label = f"{path.name}:{getattr(node, 'name', '?')}"
+                    for index in range(0, len(snippet), 2200):
+                        self.bot.logger.warning(
+                            "AQAR_SETUP_SOURCE %s part %s: %s",
+                            label, index // 2200 + 1,
+                            snippet[index:index+2200].replace("\\n", " | "),
+                        )
+        except Exception:
+            self.bot.logger.exception("AQAR setup source inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
