@@ -508,6 +508,15 @@ button:disabled{filter:saturate(.6);transform:none}
 .bot-server-empty{grid-column:1/-1;padding:22px;border:1px dashed #48506d;border-radius:14px;color:var(--muted);text-align:center}
 .bot-server-remove{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border:1px solid #7b3446;border-radius:10px;color:#ffe0e6;background:#401b2a;font-size:11px;font-weight:800;white-space:nowrap}.bot-server-remove:hover{background:#632237;border-color:#e66c88}.bot-server-actions{display:flex;flex-direction:column;gap:7px}
 @media(max-width:700px){.bot-server-grid{grid-template-columns:1fr}}
+.command-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}
+.command-toolbar input{flex:1;min-width:210px}
+.command-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:14px}
+.command-card{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,#171c31dd,#101426dd)}
+.command-card input{width:18px;height:18px;accent-color:#9b75ff;margin-top:3px;flex:0 0 auto}
+.command-card b{display:block;font-size:13px;color:#f1efff}
+.command-card small{display:block;color:var(--muted);font-size:11px;line-height:1.65;margin-top:5px}
+.command-state{font-size:11px;color:#9eebce}
+.command-empty{padding:20px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);text-align:center}
 </style><link rel="preload" as="image" href="/assets/discord-hero.webp"><link rel="stylesheet" href="/premium.css"></head>
 <body>
 <main id="login">
@@ -537,6 +546,7 @@ button:disabled{filter:saturate(.6);transform:none}
    <a href="#tickets"><span class="ico">▤</span>التذاكر والدعم</a>
    <a href="#serverAssets"><span class="ico">▣</span>قنوات ورتب السيرفر</a>
    <a href="#botServers"><span class="ico">◎</span>سيرفرات البوت</a>
+   <a href="#commandsManager"><span class="ico">⌘</span>إدارة الأوامر</a>
   </nav>
   <div class="sidefoot"><div class="pill">SECURE SESSION</div><p class="small">لوحة خاصة بإدارة البوت والسيرفرات المصرح لك بها.</p><button id="logout" class="secondary" style="width:100%">تسجيل الخروج</button></div>
  </aside>
@@ -646,6 +656,21 @@ button:disabled{filter:saturate(.6);transform:none}
    <div class="grid"><div><h3>القنوات</h3><ul id="channels" class="items"><li>اختر سيرفراً لعرض القنوات.</li></ul></div><div><h3>الرتب</h3><ul id="roles" class="items"><li>اختر سيرفراً لعرض الرتب.</li></ul></div></div>
   </section>
 
+  <section class="panel" id="commandsManager">
+   <div class="panelhead"><h2>إدارة أوامر البوت</h2><span class="pill">DISCORD COMMANDS</span></div>
+   <p class="muted">تحكم في الأوامر المدعومة والمسجلة في تطبيق Discord. إلغاء التحديد يزيل الأمر من قائمة الأوامر، وإعادة تحديده تعيده. الأوامر غير الموجودة في كتالوج AQAR محفوظة دون تغيير.</p>
+   <div class="command-toolbar">
+    <input id="commandSearch" type="search" placeholder="ابحث عن أمر بالاسم أو الوصف...">
+    <span class="pill" id="commandCount">لم يتم التحميل</span>
+    <button id="reloadCommands" type="button" class="secondary">تحديث القائمة</button>
+   </div>
+   <div id="commandManagerList" class="command-grid"><div class="command-empty">سجّل الدخول لتحميل أوامر Discord.</div></div>
+   <div class="actions" style="margin-top:16px">
+    <button id="saveCommands" type="button">حفظ الأوامر في Discord</button>
+    <button id="enableAllCommands" type="button" class="secondary">تفعيل الأوامر المدعومة كلها</button>
+   </div>
+   <p class="sectionnote">تغيير الأوامر يطبّق على أوامر التطبيق العامة في Discord، وقد يستغرق ظهور التحديث في قائمة الأوامر بعض الوقت. إضافة أمر جديد غير موجود هنا تتطلب برمجة وظيفته أولاً.</p>
+  </section>
   <section class="panel" id="emojiLab">
    <div class="panelhead"><h2>استوديو الإيموجي والملصقات بالذكاء الاصطناعي</h2><span class="pill">AI EMOJI & STICKERS</span></div>
    <p class="sectionnote">أنشئ رسماً مخصصاً، راجعه، ثم ارفعه إلى السيرفر. يحتاج البوت صلاحية إدارة التعبيرات والملصقات.</p>
@@ -684,12 +709,72 @@ async function login(){
  try{const p=$('password').value;if(!p)throw new Error('أدخل كلمة المرور أولاً.');
  const response=await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',password:p})});
  const data=await response.json();if(!response.ok)throw new Error(data.error||'فشل تسجيل الدخول.');
- sessionStorage.setItem('aq_dashboard_password',p);showApp();status('تم تسجيل الدخول. اربط حساب Discord لاختيار السيرفرات.','ok');await refreshOverview();await loadBotServers();
+ sessionStorage.setItem('aq_dashboard_password',p);showApp();status('تم تسجيل الدخول. اربط حساب Discord لاختيار السيرفرات.','ok');await refreshOverview();await loadBotServers();await loadCommands();
  }catch(error){status(error.message,'error');}
 }
 async function refreshOverview(){
  try{const data=await api('overview');$('botName').value=data.bot?.username||'';$('appDescription').value=data.app?.description||'';$('statBot').textContent='متصل';}
  catch(error){status(error.message,'error');}
+}
+let commandCache=[];
+async function loadCommands(){
+ const list=$('commandManagerList'),count=$('commandCount'),button=$('reloadCommands');
+ if(!list)return;
+ if(button){button.disabled=true;button.textContent='جارٍ التحميل...';}
+ list.innerHTML='<div class="command-empty">جارٍ تحميل أوامر Discord...</div>';
+ try{
+  const response=await fetch('/api/command-manager',{method:'GET',headers:{Authorization:'Bearer '+password()},cache:'no-store'});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة رد إدارة الأوامر.'}));
+  if(!response.ok||data.ok===false)throw new Error(data.error||('HTTP '+response.status));
+  commandCache=Array.isArray(data.commands)?data.commands:[];
+  renderCommands();
+  if(count)count.textContent=commandCache.filter(x=>x.enabled).length+' مفعّل من '+commandCache.length;
+  status('تم تحميل أوامر البوت من Discord.','ok');
+ }catch(error){
+  list.innerHTML='<div class="command-empty">'+escapeHtml(error.message)+'</div>';
+  if(count)count.textContent='تعذر التحميل';
+  status(error.message,'error');
+ }finally{
+  if(button){button.disabled=false;button.textContent='تحديث القائمة';}
+ }
+}
+function escapeHtml(value){
+ return String(value||'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function renderCommands(){
+ const list=$('commandManagerList');if(!list)return;
+ const query=($('commandSearch')?.value||'').trim().toLowerCase();
+ const items=commandCache.filter(item=>(item.name+' '+(item.description||'')).toLowerCase().includes(query));
+ list.innerHTML='';
+ if(!items.length){list.innerHTML='<div class="command-empty">لا توجد أوامر تطابق البحث.</div>';return;}
+ for(const command of items){
+  const card=document.createElement('label');card.className='command-card';
+  const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='command-checkbox';checkbox.dataset.name=command.name;checkbox.checked=!!command.enabled;
+  const body=document.createElement('span');
+  const name=document.createElement('b');name.textContent='/'+command.name;
+  const description=document.createElement('small');description.textContent=command.description||'بدون وصف';
+  const state=document.createElement('small');state.className='command-state';state.textContent=command.enabled?'مفعّل حالياً':'مخفي حالياً';
+  checkbox.addEventListener('change',()=>{state.textContent=checkbox.checked?'سيتم تفعيله عند الحفظ':'سيتم إخفاؤه عند الحفظ';});
+  body.append(name,description,state);card.append(checkbox,body);list.appendChild(card);
+ }
+ const selected=new Set(Array.from(document.querySelectorAll('.command-checkbox:checked')).map(x=>x.dataset.name));
+ if($('commandCount'))$('commandCount').textContent=selected.size+' مفعّل من '+commandCache.length;
+}
+async function saveCommands(){
+ const button=$('saveCommands');if(button){button.disabled=true;button.textContent='جارٍ الحفظ...';}
+ try{
+  const enabledNames=Array.from(document.querySelectorAll('.command-checkbox:checked')).map(x=>x.dataset.name);
+  // Preserve checked commands hidden by the current search filter.
+  const visible=new Set(Array.from(document.querySelectorAll('.command-checkbox')).map(x=>x.dataset.name));
+  const filteredOut=commandCache.filter(x=>!visible.has(x.name)&&x.enabled).map(x=>x.name);
+  const keep=new Set([...enabledNames,...filteredOut]);
+  const response=await fetch('/api/command-manager',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password()},body:JSON.stringify({enabledNames:Array.from(keep)})});
+  const data=await response.json().catch(()=>({error:'تعذر قراءة نتيجة الحفظ.'}));
+  if(!response.ok||data.ok===false)throw new Error(data.error||('HTTP '+response.status));
+  status(data.message||'تم تحديث أوامر Discord.','ok');
+  await loadCommands();
+ }catch(error){status(error.message,'error');}
+ finally{if(button){button.disabled=false;button.textContent='حفظ الأوامر في Discord';}}
 }
 async function removeBotFromServer(guild,button){
  const label=guild?.name||'هذا السيرفر';
@@ -874,10 +959,14 @@ $('createChannel').onclick=createChannel;$('createRole').onclick=createRole;$('b
 $('sendAnnouncement').onclick=()=>sendMessage('send_announcement');$('sendSuggestion').onclick=()=>sendMessage('send_suggestion');
 $('createTicket').onclick=createTicket;$('saveWelcome').onclick=saveWelcome;$('saveAutoMod').onclick=saveAutoMod;$('executeMod').onclick=executeMod;
 selectNav();
+$('reloadCommands').onclick=loadCommands;
+$('saveCommands').onclick=saveCommands;
+$('enableAllCommands').onclick=()=>{commandCache.forEach(item=>item.enabled=true);renderCommands();};
+$('commandSearch').addEventListener('input',renderCommands);
 const params=new URLSearchParams(location.search);
 if(params.get('discord')==='connected'){history.replaceState({},'',location.pathname);status('تم ربط حساب Discord بنجاح.','ok');}
 if(params.get('discord_error')){status(params.get('discord_error'),'error');history.replaceState({},'',location.pathname);}
-if(password()){showApp();refreshOverview();loadBotServers();if(params.get('discord')==='connected')loadGuilds();}
+if(password()){showApp();refreshOverview();loadBotServers();loadCommands();if(params.get('discord')==='connected')loadGuilds();}
 
 let pendingServerAssetImage='';
 async function generateServerAsset(){
