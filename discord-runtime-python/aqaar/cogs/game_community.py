@@ -202,6 +202,17 @@ def make_rex_gif(size=(900, 390), player_name: str | None = None,
     """Build a compact looping REX animation locally with Pillow."""
     base = Image.open(io.BytesIO(make_rex_art(size, player_name, avatar))).convert("RGB")
     w, h = size
+    # A dedicated lower plaque makes ticket banners read as support artwork, not a generic welcome.
+    if footer:
+        plaque = ImageDraw.Draw(base, "RGBA")
+        y0 = int(h * .86)
+        plaque.rounded_rectangle((w*.12,y0,w*.88,h*.975),radius=int(min(size)*.025),
+                                 fill=(5,6,22,225),outline=(255,190,76,225),width=max(2,min(size)//220))
+        font = _font(max(13,int(min(size)*.031)),False)
+        box = plaque.textbbox((0,0),footer,font=font)
+        text_width = box[2]-box[0]
+        plaque.text(((w-text_width)/2,y0+(h*.115-(box[3]-box[1]))/2-box[1]),
+                    footer,font=font,fill=(255,211,139,255))
     frames = []
     for frame_no in range(8):
         overlay = Image.new("RGBA", size, (0,0,0,0))
@@ -457,8 +468,9 @@ class TicketCloseView(discord.ui.View):
         overwrites=dict(channel.overwrites)
         if owner:
             overwrites[owner]=discord.PermissionOverwrite(view_channel=False,send_messages=False)
-        await channel.edit(name=f"🗄️・closed-{channel.name}"[:95],overwrites=overwrites,
-                           reason=f"REX ticket closed by {interaction.user}")
+        await channel.edit(name=f"🗄️・closed-{channel.name}"[:95],
+                           topic=f"rex-closed-ticket:{owner_id}",
+                           overwrites=overwrites, reason=f"REX ticket closed by {interaction.user}")
         await interaction.response.send_message("تم إغلاق التذكرة وأرشفتها دون حذف المحادثة.",ephemeral=True)
         await channel.send(f"🗄️ تم إغلاق التذكرة بواسطة {interaction.user.mention}.")
 
