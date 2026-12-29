@@ -1012,43 +1012,42 @@ class GameCommunityCog(commands.Cog):
         self._bot_banner_updated = False
 
     async def cog_load(self):
-        # Temporary source map: locate ticket and chat handlers in the packaged bot.
+        # Temporary targeted source inspection for all ticket implementations.
         try:
             import ast
             from pathlib import Path
             cogs_dir = Path(__file__).resolve().parent
-            self.bot.logger.warning(
-                "AQAR_SOURCE_FILES %s",
-                [path.name for path in sorted(cogs_dir.glob("*.py"))],
-            )
             for source_path in sorted(cogs_dir.glob("*.py")):
                 source = source_path.read_text(encoding="utf-8")
-                if source_path.stem != "chat" and "ticket" not in source_path.stem.casefold() and "ticket" not in source.casefold():
+                if not any(word in source.casefold() for word in ("ticket", "support")) and source_path.stem not in {"tickets", "setup"}:
                     continue
                 try:
                     tree = ast.parse(source)
-                except SyntaxError as exc:
-                    self.bot.logger.warning("AQAR_SOURCE_PARSE %s %s", source_path.name, exc)
+                except SyntaxError:
                     continue
-                declarations = []
-                snippets = []
+                lines = source.splitlines()
                 for node in ast.walk(tree):
-                    if isinstance(node, ast.ClassDef):
-                        methods = [
-                            child.name for child in node.body
-                            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                        ]
-                        declarations.append(f"class {node.name}: {','.join(methods)}")
-                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        name = node.name.casefold()
-                        if any(word in name for word in ("ticket", "close", "reply", "answer", "generate", "respond", "message", "chat", "ai")):
-                            segment = ast.get_source_segment(source, node) or ""
-                            snippets.append(segment[:1500])
-                self.bot.logger.warning("AQAR_SOURCE_MAP %s %s", source_path.name, declarations)
-                for snippet in snippets[:8]:
-                    self.bot.logger.warning("AQAR_SOURCE_METHOD %s", snippet.replace("\n", " | "))
+                    if isinstance(node, ast.ClassDef) and (
+                        "ticket" in node.name.casefold() or "close" in node.name.casefold()
+                    ):
+                        start = max(1, node.lineno)
+                        end = min(len(lines), getattr(node, "end_lineno", node.lineno))
+                        snippet = "\n".join(f"{i}: {lines[i-1]}" for i in range(start, end+1))
+                        for part_index in range(0, len(snippet), 2400):
+                            self.bot.logger.warning(
+                                "AQAR_TICKET_CLASS %s %s part %s: %s",
+                                source_path.name, node.name, part_index // 2400 + 1,
+                                snippet[part_index:part_index+2400].replace("\n", " | "),
+                            )
+                if source_path.stem == "tickets":
+                    self.bot.logger.warning("AQAR_TICKETS_IMPORTS %s", "\n".join(lines[:35]).replace("\n", " | "))
+                if source_path.stem == "setup":
+                    for i, line in enumerate(lines):
+                        if "TicketPanelView" in line or "open_ticket" in line or "close" in line.casefold():
+                            snippet = "\n".join(f"{j+1}: {lines[j]}" for j in range(max(0,i-4),min(len(lines),i+18)))
+                            self.bot.logger.warning("AQAR_SETUP_TICKET_CONTEXT %s", snippet.replace("\n", " | "))
         except Exception:
-            self.bot.logger.exception("AQAR source inspection failed")
+            self.bot.logger.exception("AQAR ticket source inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
