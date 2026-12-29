@@ -14,6 +14,44 @@ class OnboardingCog(commands.Cog):
     async def cog_load(self) -> None:
         self.bot.add_view(OnboardingStartView(self.bot))
 
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member) -> None:
+        channel_id = await self.bot.db.get_setting(
+            member.guild.id, "onboarding_panel_channel_id"
+        )
+        if not channel_id:
+            return
+        channel = member.guild.get_channel(int(channel_id))
+        if not isinstance(channel, discord.TextChannel):
+            return
+        embed = discord.Embed(
+            title=f"أهلاً بك في {member.guild.name}",
+            description=(
+                f"{member.mention}، أكمل أربعة أسئلة قصيرة لتخصيص تجربتك.\\n"
+                "اضغط على زر البدء، وستظهر إجاباتك لك وحدك."
+            ),
+            colour=discord.Colour.blurple(),
+        )
+        try:
+            await channel.send(
+                content=member.mention,
+                embed=embed,
+                view=OnboardingStartView(self.bot),
+                allowed_mentions=discord.AllowedMentions(
+                    users=True, roles=False, everyone=False
+                ),
+            )
+        except discord.Forbidden:
+            self.bot.logger.warning(
+                "Missing permission to post onboarding prompt in guild %s",
+                member.guild.id,
+            )
+        except discord.HTTPException:
+            self.bot.logger.exception(
+                "Could not post onboarding prompt for member %s",
+                member.id,
+            )
+
     @app_commands.command(
         name="onboarding_setup",
         description="نشر أسئلة الانضمام التفاعلية المكونة من أربع مراحل",
