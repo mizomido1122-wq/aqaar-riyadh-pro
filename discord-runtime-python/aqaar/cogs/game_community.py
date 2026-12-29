@@ -522,18 +522,21 @@ class TicketCloseView(discord.ui.View):
             await interaction.followup.send("حدث خطأ غير متوقع أثناء إغلاق التذكرة.",ephemeral=True)
 
 
-class RexAddJoinQuestionModal(discord.ui.Modal):
-    def __init__(self, bot):
-        super().__init__(title="إضافة سؤال دخول", timeout=300)
+class RexAddJoinQuestionsModal(discord.ui.Modal):
+    def __init__(self, bot, available_slots: int = 5):
+        super().__init__(title="إضافة الأسئلة", timeout=300)
         self.bot = bot
-        self.question = discord.ui.TextInput(
-            label="نص السؤال",
-            placeholder="مثال: ما اسمك داخل ماينكرافت؟",
-            min_length=4,
-            max_length=100,
-            required=True,
-        )
-        self.add_item(self.question)
+        self.fields = []
+        labels = ("السؤال الأول", "السؤال الثاني", "السؤال الثالث", "السؤال الرابع", "السؤال الخامس")
+        for label in labels[:max(1, min(5, available_slots))]:
+            field = discord.ui.TextInput(
+                label=label,
+                placeholder="اكتب سؤالك هنا...",
+                max_length=100,
+                required=False,
+            )
+            self.fields.append(field)
+            self.add_item(field)
 
     async def on_submit(self, interaction: discord.Interaction):
         if not await RexAdminPanelView(self.bot)._authorized(interaction):
@@ -546,21 +549,41 @@ class RexAddJoinQuestionModal(discord.ui.Modal):
         if not isinstance(questions, list):
             questions = []
         questions = [str(item).strip() for item in questions if str(item).strip()][:5]
-        if len(questions) >= 5:
+        submitted = [str(field.value).strip() for field in self.fields]
+        submitted = [question for question in submitted if question]
+        if not submitted:
             await interaction.response.send_message(
-                "وصلت للحد الأعلى: 5 أسئلة.", ephemeral=True
+                "اكتب سؤالاً واحداً على الأقل قبل الحفظ.", ephemeral=True
             )
             return
-        question = str(self.question.value).strip()
-        if question in questions:
-            await interaction.response.send_message("هذا السؤال موجود بالفعل.", ephemeral=True)
+        added = []
+        duplicates = 0
+        for question in submitted:
+            if question in questions:
+                duplicates += 1
+                continue
+            if len(questions) >= 5:
+                break
+            questions.append(question)
+            added.append(question)
+        if not added:
+            await interaction.response.send_message(
+                "لم تتم إضافة أسئلة جديدة. قد تكون الأسئلة مكررة أو وصلت للحد الأعلى (5).",
+                ephemeral=True,
+            )
             return
-        questions.append(question)
         config["onboarding_questions"] = questions
         await self.bot.db.set_setting(interaction.guild_id, "rex_setup_config", config)
+        summary = "\n".join(
+            f"{index}. {question}" for index, question in enumerate(questions, start=1)
+        )
+        note = f" تم تجاهل {duplicates} سؤال مكرر." if duplicates else ""
         await interaction.response.send_message(
-            f"✅ تمت إضافة السؤال رقم **{len(questions)} من 5**. "
-            "سيظهر للأعضاء الجدد عند دخولهم، ولن يحصل العضو على رتبة العضو حتى يكمل الأسئلة.",
+            f"✅ تمت إضافة **{len(added)}** سؤال/أسئلة. أصبح لديك **{len(questions)} من 5**.{note}
+"
+            + summary
+            + "
+ستظهر أسئلتك نفسها للأعضاء الجدد، بدون أي أسئلة افتراضية.",
             ephemeral=True,
         )
 
@@ -780,6 +803,7 @@ class RexAdminPanelView(discord.ui.View):
             "✅ انتهى تحديث الهوية باستخدام التصميم الموجود.\n"
             f"أيقونة السيرفر: {'تم تحديثها' if result['server_icon'] else 'لم تتغير أو رفض Discord التعديل'}\n"
             f"صورة حساب البوت: {'تم تحديثها' if result['bot_avatar'] else 'تعذر تحديثها'}\n"
+            f"بانر البوت المتحرك: {'تم تحديثه' if result['bot_banner'] else 'تعذر تحديثه'}\n"
             f"أيقونة تطبيق Discord: {'تم تحديثها' if result['application_icon'] else 'تعذر تحديثها'}",
             ephemeral=True,
         )
@@ -864,28 +888,31 @@ class RexAdminPanelView(discord.ui.View):
 
 
     @discord.ui.button(
-        label="إضافة سؤال دخول",
+        label="إضافة الأسئلة",
         style=discord.ButtonStyle.primary,
         emoji="📝",
         custom_id="rex:admin:add_join_question",
         row=1,
     )
-    async def add_join_question(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def add_join_questions(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await self._authorized(interaction):
             await interaction.response.send_message(
                 "هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True
             )
             return
         config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
-        questions = config.get("onboarding_questions", [])
-        if isinstance(questions, list) and len(questions) >= 5:
-            current = "\n".join(f"{i}. {q}" for i, q in enumerate(questions[:5], start=1))
+        existing = config.get("onboarding_questions", [])
+        existing = existing if isinstance(existing, list) else []
+        remaining = max(0, 5 - len(existing))
+        if remaining <= 0:
             await interaction.response.send_message(
-                "وصلت للحد الأعلى وهو 5 أسئلة. الأسئلة الحالية:\n" + current,
+                "وصلت للحد الأعلى وهو 5 أسئلة. احذف بعض الأسئلة قبل إضافة المزيد.",
                 ephemeral=True,
             )
             return
-        await interaction.response.send_modal(RexAddJoinQuestionModal(self.bot))
+        await interaction.response.send_modal(
+            RexAddJoinQuestionsModal(self.bot, available_slots=remaining)
+        )
 
 
 class GameCommunityCog(commands.Cog):
@@ -895,6 +922,7 @@ class GameCommunityCog(commands.Cog):
         self._message_bursts = defaultdict(deque)
         self._join_bursts = defaultdict(deque)
         self._bot_avatar_updated = False
+        self._bot_banner_updated = False
 
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
@@ -984,49 +1012,75 @@ class GameCommunityCog(commands.Cog):
     async def refresh_rex_branding(
         self, guild: discord.Guild, force: bool = False, update_bot_avatar: bool = False
     ) -> dict[str, bool]:
-        # Reuse the existing REX artwork already built into this bot. No image generator is called.
-        icon_data=make_rex_art((1024,1024))
-        signature=hashlib.sha256(icon_data).hexdigest()
-        result={"server_icon":False,"bot_avatar":False,"application_icon":False}
-        stored=await self.bot.db.get_setting(guild.id,"rex_server_icon_signature")
-        if force or stored!=signature:
+        # Reuse REX artwork already built into this bot for both the icon and animated profile banner.
+        icon_data = make_rex_art((1024,1024))
+        signature = hashlib.sha256(icon_data).hexdigest()
+        banner_data = make_rex_gif((800,300), footer="REX • MINECRAFT • PvP")
+        banner_signature = hashlib.sha256(banner_data).hexdigest()
+        result = {
+            "server_icon": False,
+            "bot_avatar": False,
+            "bot_banner": False,
+            "application_icon": False,
+        }
+        stored = await self.bot.db.get_setting(guild.id,"rex_server_icon_signature")
+        if force or stored != signature:
             try:
                 await guild.edit(
                     icon=icon_data,
                     reason="REX تحديث شعار سيرفر ماينكرافت من التصميم الموجود"
                 )
                 await self.bot.db.set_setting(guild.id,"rex_server_icon_signature",signature)
-                result["server_icon"]=True
+                result["server_icon"] = True
             except (discord.Forbidden,discord.HTTPException,ValueError):
                 self.bot.logger.exception("Could not update the REX server icon in guild %s",guild.id)
 
-        if update_bot_avatar and self.bot.user is not None and (force or not self._bot_avatar_updated):
-            stored_bot=await self.bot.db.get_setting(guild.id,"rex_bot_avatar_signature")
-            if force or stored_bot!=signature:
-                try:
-                    await self.bot.user.edit(avatar=icon_data)
-                    await self.bot.db.set_setting(guild.id,"rex_bot_avatar_signature",signature)
-                    result["bot_avatar"]=True
-                except (discord.Forbidden,discord.HTTPException,ValueError):
-                    self.bot.logger.exception("Could not update the global REX bot avatar")
-            else:
-                result["bot_avatar"]=True
+        if update_bot_avatar and self.bot.user is not None:
+            if force or not self._bot_avatar_updated:
+                stored_bot = await self.bot.db.get_setting(guild.id,"rex_bot_avatar_signature")
+                if force or stored_bot != signature:
+                    try:
+                        await self.bot.user.edit(avatar=icon_data)
+                        await self.bot.db.set_setting(guild.id,"rex_bot_avatar_signature",signature)
+                        result["bot_avatar"] = True
+                    except (discord.Forbidden,discord.HTTPException,ValueError):
+                        self.bot.logger.exception("Could not update the global REX bot avatar")
+                else:
+                    result["bot_avatar"] = True
 
-            # Application icon and bot user avatar are separate Discord identity fields.
-            stored_app=await self.bot.db.get_setting(guild.id,"rex_application_icon_signature")
-            if force or stored_app!=signature:
+            # Discord's current-user endpoint accepts a GIF for the bot's global profile banner.
+            if force or not self._bot_banner_updated:
+                stored_banner = await self.bot.db.get_setting(guild.id,"rex_bot_banner_signature")
+                if force or stored_banner != banner_signature:
+                    try:
+                        updated_user = await self.bot.user.edit(banner=banner_data)
+                        if getattr(updated_user,"banner",None) is not None:
+                            await self.bot.db.set_setting(guild.id,"rex_bot_banner_signature",banner_signature)
+                            result["bot_banner"] = True
+                            self._bot_banner_updated = True
+                        else:
+                            self.bot.logger.warning("Discord did not return a banner for the REX bot profile")
+                    except (discord.Forbidden,discord.HTTPException,ValueError,TypeError):
+                        self.bot.logger.exception("Could not update the global REX bot profile banner")
+                else:
+                    result["bot_banner"] = True
+                    self._bot_banner_updated = True
+
+            # The Discord application icon is separate from the bot avatar and profile banner.
+            stored_app = await self.bot.db.get_setting(guild.id,"rex_application_icon_signature")
+            if force or stored_app != signature:
                 try:
-                    application=self.bot.application
+                    application = self.bot.application
                     if application is None:
-                        application=await self.bot.application_info()
+                        application = await self.bot.application_info()
                     await application.edit(icon=icon_data,reason="REX application icon branding")
                     await self.bot.db.set_setting(guild.id,"rex_application_icon_signature",signature)
-                    result["application_icon"]=True
+                    result["application_icon"] = True
                 except (discord.Forbidden,discord.HTTPException,ValueError,AttributeError):
                     self.bot.logger.exception("Could not update the REX Discord application icon")
             else:
-                result["application_icon"]=True
-            self._bot_avatar_updated=result["bot_avatar"] and result["application_icon"]
+                result["application_icon"] = True
+            self._bot_avatar_updated = result["bot_avatar"] and result["application_icon"]
         return result
 
     async def _ensure_welcome_panel(self, guild: discord.Guild, config: dict) -> None:
@@ -1128,7 +1182,7 @@ class GameCommunityCog(commands.Cog):
                 "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
-                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت من التصميم الموجود.\n"
+                "🖼️ **تحديث صور REX:** يحدّث الأيقونة وصورة الحساب والبانر المتحرك من الشعار الموجود.\n"
                 "👋 **تجربة الترحيب:** ينشر نموذجاً متحركاً بصورتك واسمك دون تسجيل.\n"
                 "📝 **إضافة سؤال دخول:** أضف حتى 5 أسئلة تظهر للعضو الجديد قبل منحه رتبة العضو.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
@@ -1398,7 +1452,7 @@ class GameCommunityCog(commands.Cog):
                 "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
-                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت.\n"
+                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة الحساب والبانر المتحرك للبوت.\n"
                 "📝 **أسئلة الدخول:** أضف حتى 5 أسئلة تظهر للعضو الجديد قبل منحه رتبة العضو.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
