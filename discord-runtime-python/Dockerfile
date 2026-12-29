@@ -14,6 +14,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=unpack /app/ /app/
+COPY legacy-idle-server.py /app/legacy-idle-server.py
 COPY patches/admin_mention_reply.py /tmp/admin_mention_reply.py
 RUN python /tmp/admin_mention_reply.py
 RUN pip install --no-cache-dir -r requirements.txt
