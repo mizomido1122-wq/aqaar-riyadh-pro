@@ -17,9 +17,11 @@ COPY --from=unpack /app/ /app/
 COPY legacy-idle-server.py /app/legacy-idle-server.py
 COPY aqaar/onboarding.py /app/aqaar/onboarding.py
 COPY aqaar/cogs/onboarding.py /app/aqaar/cogs/onboarding.py
+COPY aqaar/cogs/onboarding_native.py /app/aqaar/cogs/onboarding.py
 COPY patches/admin_mention_reply.py /tmp/admin_mention_reply.py
 COPY patches/register_onboarding.py /tmp/register_onboarding.py
-RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py
+COPY patches/native_onboarding_help.py /tmp/native_onboarding_help.py
+RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8080
 CMD ["python", "main.py"]
