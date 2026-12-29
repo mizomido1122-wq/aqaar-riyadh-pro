@@ -522,6 +522,180 @@ class TicketCloseView(discord.ui.View):
             await interaction.followup.send("حدث خطأ غير متوقع أثناء إغلاق التذكرة.",ephemeral=True)
 
 
+class RexAddJoinQuestionModal(discord.ui.Modal):
+    def __init__(self, bot):
+        super().__init__(title="إضافة سؤال دخول", timeout=300)
+        self.bot = bot
+        self.question = discord.ui.TextInput(
+            label="نص السؤال",
+            placeholder="مثال: ما اسمك داخل ماينكرافت؟",
+            min_length=4,
+            max_length=100,
+            required=True,
+        )
+        self.add_item(self.question)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not await RexAdminPanelView(self.bot)._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الإجراء مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True
+            )
+            return
+        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
+        questions = config.get("onboarding_questions", [])
+        if not isinstance(questions, list):
+            questions = []
+        questions = [str(item).strip() for item in questions if str(item).strip()][:5]
+        if len(questions) >= 5:
+            await interaction.response.send_message(
+                "وصلت للحد الأعلى: 5 أسئلة.", ephemeral=True
+            )
+            return
+        question = str(self.question.value).strip()
+        if question in questions:
+            await interaction.response.send_message("هذا السؤال موجود بالفعل.", ephemeral=True)
+            return
+        questions.append(question)
+        config["onboarding_questions"] = questions
+        await self.bot.db.set_setting(interaction.guild_id, "rex_setup_config", config)
+        await interaction.response.send_message(
+            f"✅ تمت إضافة السؤال رقم **{len(questions)} من 5**. "
+            "سيظهر للأعضاء الجدد عند دخولهم، ولن يحصل العضو على رتبة العضو حتى يكمل الأسئلة.",
+            ephemeral=True,
+        )
+
+
+class RexJoinQuestionsModal(discord.ui.Modal):
+    def __init__(self, bot, questions: list[str]):
+        super().__init__(title="أسئلة دخول سيرفر ماينكرافت", timeout=600)
+        self.bot = bot
+        self.questions = questions[:5]
+        self.fields = []
+        for index, question in enumerate(self.questions, start=1):
+            field = discord.ui.TextInput(
+                label=f"{index}. {question[:42]}",
+                style=discord.TextStyle.paragraph,
+                placeholder="اكتب إجابتك هنا...",
+                min_length=1,
+                max_length=500,
+                required=True,
+            )
+            self.fields.append(field)
+            self.add_item(field)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            await interaction.response.send_message(
+                "افتح نموذج الأسئلة من داخل سيرفر REX.", ephemeral=True
+            )
+            return
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        current_questions = config.get("onboarding_questions", [])
+        if not isinstance(current_questions, list) or not current_questions:
+            await interaction.response.send_message(
+                "لا توجد أسئلة دخول مفعّلة حالياً. اطلب من الإدارة تحديث اللوحة.",
+                ephemeral=True,
+            )
+            return
+        answers = [
+            {"question": question, "answer": str(field.value).strip()}
+            for question, field in zip(self.questions, self.fields)
+        ]
+        record = {
+            "answers": answers,
+            "completed_at": int(time.time()),
+        }
+        await self.bot.db.set_setting(
+            guild.id, f"rex_onboarding_member:{member.id}", record
+        )
+
+        member_role_id = int(config.get("member_role_id", 0) or 0)
+        member_role = guild.get_role(member_role_id) if member_role_id else None
+        role_granted = member_role is not None and member_role in member.roles
+        if member_role and member_role not in member.roles:
+            try:
+                await member.add_roles(member_role, reason="REX completed Minecraft join questions")
+                role_granted = True
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.exception(
+                    "Could not grant REX member role after onboarding for %s", member.id
+                )
+
+        log_id = int(config.get("join_log_channel_id", 0) or 0)
+        log_channel = guild.get_channel(log_id) if log_id else None
+        if not isinstance(log_channel, discord.TextChannel):
+            panel_id = int(config.get("admin_panel_channel_id", 0) or 0)
+            log_channel = guild.get_channel(panel_id) if panel_id else None
+        if isinstance(log_channel, discord.TextChannel):
+            embed = discord.Embed(
+                title="📝 إجابات أسئلة عضو جديد",
+                description=f"العضو: {member.mention}\nالمعرّف: `{member.id}`",
+                colour=discord.Colour(0x7652D6),
+            )
+            for item in answers:
+                embed.add_field(
+                    name=item["question"][:256],
+                    value=item["answer"][:1024] or "—",
+                    inline=False,
+                )
+            try:
+                await log_channel.send(
+                    embed=embed, allowed_mentions=discord.AllowedMentions.none()
+                )
+            except discord.HTTPException:
+                self.bot.logger.exception(
+                    "Could not post REX onboarding answers for member %s", member.id
+                )
+
+        if role_granted:
+            message = "✅ اكتملت أسئلة الدخول وتم حفظ إجاباتك وإضافتك إلى أعضاء السيرفر. أهلاً بك!"
+        else:
+            message = (
+                "✅ تم حفظ إجاباتك، لكن تعذر منحك رتبة العضو تلقائياً. "
+                "أبلغ الإدارة حتى تراجع صلاحيات البوت."
+            )
+        await interaction.response.send_message(message, ephemeral=True)
+
+
+class RexJoinQuestionsView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="الإجابة عن أسئلة الدخول",
+        style=discord.ButtonStyle.success,
+        emoji="📝",
+        custom_id="rex:onboarding:start",
+    )
+    async def start_questions(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message(
+                "هذا الزر يعمل داخل سيرفر REX فقط.", ephemeral=True
+            )
+            return
+        config = await self.bot.db.get_setting(interaction.guild.id, "rex_setup_config") or {}
+        questions = config.get("onboarding_questions", [])
+        if not isinstance(questions, list):
+            questions = []
+        questions = [str(item).strip() for item in questions if str(item).strip()][:5]
+        if not questions:
+            await interaction.response.send_message(
+                "لا توجد أسئلة دخول مفعّلة حالياً.", ephemeral=True
+            )
+            return
+        member_role_id = int(config.get("member_role_id", 0) or 0)
+        member_role = interaction.guild.get_role(member_role_id) if member_role_id else None
+        if member_role and member_role in interaction.user.roles:
+            await interaction.response.send_message(
+                "لقد أكملت الدخول بالفعل، وتم منحك رتبة العضو.", ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(RexJoinQuestionsModal(self.bot, questions))
+
+
 class RexAdminPanelView(discord.ui.View):
     """Persistent admin-only controls. Every callback verifies the caller's permissions."""
     def __init__(self, bot):
@@ -678,6 +852,32 @@ class RexAdminPanelView(discord.ui.View):
             await interaction.followup.send("حدث خطأ أثناء تجهيز تجربة الترحيب.",ephemeral=True)
 
 
+
+    @discord.ui.button(
+        label="إضافة سؤال دخول",
+        style=discord.ButtonStyle.primary,
+        emoji="📝",
+        custom_id="rex:admin:add_join_question",
+        row=1,
+    )
+    async def add_join_question(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True
+            )
+            return
+        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
+        questions = config.get("onboarding_questions", [])
+        if isinstance(questions, list) and len(questions) >= 5:
+            current = "\n".join(f"{i}. {q}" for i, q in enumerate(questions[:5], start=1))
+            await interaction.response.send_message(
+                "وصلت للحد الأعلى وهو 5 أسئلة. الأسئلة الحالية:\n" + current,
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_modal(RexAddJoinQuestionModal(self.bot))
+
+
 class GameCommunityCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -690,6 +890,7 @@ class GameCommunityCog(commands.Cog):
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
+        self.bot.add_view(RexJoinQuestionsView(self.bot))
 
     async def _log(self, guild: discord.Guild, text: str):
         config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
@@ -919,6 +1120,7 @@ class GameCommunityCog(commands.Cog):
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت من التصميم الموجود.\n"
                 "👋 **تجربة الترحيب:** ينشر نموذجاً متحركاً بصورتك واسمك دون تسجيل.\n"
+                "📝 **إضافة سؤال دخول:** أضف حتى 5 أسئلة تظهر للعضو الجديد قبل منحه رتبة العضو.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6),
@@ -1175,7 +1377,7 @@ class GameCommunityCog(commands.Cog):
             "admin_panel_channel_id": channel_map["admin-panel"].id,
         }
         old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
-        for preserved_key in ("ticket_panel_message_id","admin_panel_message_id","welcome_panel_message_id"):
+        for preserved_key in ("ticket_panel_message_id","admin_panel_message_id","welcome_panel_message_id","onboarding_questions"):
             if old_config.get(preserved_key):
                 config[preserved_key]=old_config[preserved_key]
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
@@ -1187,6 +1389,7 @@ class GameCommunityCog(commands.Cog):
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت.\n"
+                "📝 **أسئلة الدخول:** أضف حتى 5 أسئلة تظهر للعضو الجديد قبل منحه رتبة العضو.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6)
@@ -1363,12 +1566,17 @@ class GameCommunityCog(commands.Cog):
                 f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام.")
             joins.clear()
 
-        # Give every newcomer the regular member role immediately; no registration button or DM is needed.
+        # When custom onboarding is enabled, grant the member role only after they answer.
+        raw_questions = config.get("onboarding_questions", [])
+        questions = (
+            [str(item).strip() for item in raw_questions if str(item).strip()][:5]
+            if isinstance(raw_questions, list) else []
+        )
         member_role_id=int(config.get("member_role_id",0) or 0)
         member_role=member.guild.get_role(member_role_id) if member_role_id else None
-        if member_role and member_role not in member.roles:
+        if not questions and member_role and member_role not in member.roles:
             try:
-                await member.add_roles(member_role,reason="REX welcome auto-role")
+                await member.add_roles(member_role,reason="REX welcome auto-role (no onboarding questions configured)")
             except (discord.Forbidden,discord.HTTPException):
                 self.bot.logger.exception("Could not assign the REX member role to %s",member.id)
 
@@ -1381,7 +1589,10 @@ class GameCommunityCog(commands.Cog):
                 self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
             card=discord.Embed(
                 title="🎉 عضو جديد انضم إلى REX!",
-                description=f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب.",
+                description=(
+                    f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
+                    + ("\n\n📝 أكمل أسئلة الدخول بالضغط على الزر أسفل الرسالة، وستُمنح رتبة العضو بعد الإجابة." if questions else "")
+                ),
                 colour=discord.Colour(0x7652D6)
             )
             card.set_author(name=f"أهلاً بك يا {member.display_name}",icon_url=member.display_avatar.url)
@@ -1394,6 +1605,7 @@ class GameCommunityCog(commands.Cog):
                 await welcome.send(
                     embed=card,
                     file=welcome_file,
+                    view=RexJoinQuestionsView(self.bot) if questions else None,
                     allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
                 )
                 self.bot.logger.info("REX animated welcome sent for member %s in guild %s",member.id,member.guild.id)
