@@ -582,6 +582,12 @@ class GameCommunityCog(commands.Cog):
                 owner_member = None
         if owner_member and owner_role not in owner_member.roles:
             await owner_member.add_roles(owner_role, reason="REX actual server owner role")
+        # Keep the owner label above the admin role in hierarchy, without granting Administrator.
+        try:
+            if owner_role.position <= admin_role.position:
+                await owner_role.edit(position=admin_role.position + 1, reason="REX owner role hierarchy")
+        except discord.HTTPException:
+            self.bot.logger.warning("Could not move the REX owner role above admin")
 
         everyone = guild.default_role
         bot_member = guild.me
@@ -695,7 +701,7 @@ class GameCommunityCog(commands.Cog):
                 filename="rex-ticket-panel.gif"
             )
             if old_panel:
-                await old_panel.edit(embed=ticket_embed,attachments=[],file=ticket_file,view=TicketPanelView(self.bot))
+                await old_panel.edit(embed=ticket_embed,attachments=[ticket_file],view=TicketPanelView(self.bot))
                 ticket_panel_id = old_panel.id
             else:
                 panel_message = await ticket_channel.send(
