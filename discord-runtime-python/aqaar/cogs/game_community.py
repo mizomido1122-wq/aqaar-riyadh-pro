@@ -758,9 +758,10 @@ class RexJoinQuestionsView(discord.ui.View):
                 ephemeral=True,
             )
             return
-        role_ids = config.get("onboarding_role_ids", {})
-        member_role = interaction.guild.get_role(int(config.get("member_role_id", 0) or 0))
-        if member_role and member_role in interaction.user.roles:
+        completed = await self.bot.db.get_setting(
+            interaction.guild.id, f"rex_onboarding_member:{interaction.user.id}"
+        )
+        if isinstance(completed, dict) and isinstance(completed.get("answers"), dict):
             await interaction.response.send_message(
                 "لقد أكملت أسئلة الدخول بالفعل." if interaction.locale is None or not str(interaction.locale).startswith("en")
                 else "You have already completed the join questions.",
@@ -1014,6 +1015,23 @@ class GameCommunityCog(commands.Cog):
                 )
             roles[key] = role
             role_ids[key] = role.id
+
+        # Existing members with the old auto-member role keep Arabic access until they choose a language.
+        old_member_role_id = int(config.get("member_role_id", 0) or 0)
+        old_member_role = guild.get_role(old_member_role_id) if old_member_role_id else None
+        if old_member_role:
+            for cached_member in guild.members:
+                if old_member_role in cached_member.roles and roles["language_ar"] not in cached_member.roles and roles["language_en"] not in cached_member.roles:
+                    try:
+                        await cached_member.add_roles(
+                            roles["language_ar"],
+                            reason="REX انتقال أسئلة اللغة: الحفاظ على وصول الأعضاء الحاليين",
+                        )
+                    except (discord.Forbidden, discord.HTTPException):
+                        self.bot.logger.warning(
+                            "Could not preserve Arabic access for legacy member %s in guild %s",
+                            cached_member.id, guild.id
+                        )
 
         everyone = guild.default_role
         owner_role = guild.get_role(int(config.get("owner_role_id", 0) or 0))
