@@ -636,7 +636,7 @@ button:disabled{filter:saturate(.6);transform:none}
       <img id="welcomePreview" class="welcome-art-preview hidden" alt="معاينة صورة خلفية الترحيب">
       <div class="welcome-action-row">
        <button id="saveWelcome">حفظ قناة وصورة الترحيب</button>
-       <button id="copyWelcomeCommand" type="button" class="secondary">نسخ أمر الترحيب</button>
+       <button id="copyWelcomeCommand" type="button" class="secondary">تفعيل ونسخ أمر الترحيب</button>
       </div>
      </div>
     <div class="systemcard"><div class="sysico">🧩</div><h3>نظام القنوات والرتب</h3><p>إنشاء قناة أو رتبة بلون مخصص مباشرة في السيرفر.</p><div class="field"><label>اسم القناة</label><input id="channelName" maxlength="100" placeholder="مثال: الإعلانات"></div><div class="field"><label>نوع القناة</label><select id="channelType"><option value="0">نصية</option><option value="2">صوتية</option><option value="4">قسم</option><option value="5">إعلانات</option></select></div><button id="createChannel">إنشاء قناة</button><div class="divider"></div><div class="field"><label>اسم الرتبة</label><input id="roleName" maxlength="100"></div><div class="field"><label>لون الرتبة</label><input id="roleColor" type="color" value="#9b75ff"></div><button id="createRole" class="secondary">إنشاء رتبة</button></div>
@@ -958,14 +958,33 @@ async function previewWelcomeImage(){
 async function copyWelcomeCommand(){
  const command='/welcome-channel';
  try{
+  const headers={Authorization:'Bearer '+password()};
+  const currentResponse=await fetch('/api/command-manager',{method:'GET',headers,cache:'no-store'});
+  const current=await currentResponse.json().catch(()=>({error:'تعذر قراءة قائمة أوامر Discord.'}));
+  if(!currentResponse.ok||current.ok===false)throw new Error(current.error||'تعذر التحقق من أمر الترحيب.');
+  const entry=(current.commands||[]).find(item=>item.name==='welcome-channel');
+  if(!entry)throw new Error('أمر الترحيب غير موجود في قائمة أوامر البوت.');
+  let enabledNow=false;
+  if(!entry.enabled){
+   const enabledNames=[...(current.commands||[]).filter(item=>item.enabled).map(item=>item.name),'welcome-channel'];
+   const publishResponse=await fetch('/api/command-manager',{
+    method:'POST',
+    headers:{...headers,'Content-Type':'application/json'},
+    body:JSON.stringify({enabledNames:[...new Set(enabledNames)]})
+   });
+   const published=await publishResponse.json().catch(()=>({error:'تعذر قراءة نتيجة نشر الأمر.'}));
+   if(!publishResponse.ok||published.ok===false)throw new Error(published.error||'فشل نشر أمر الترحيب في Discord.');
+   if(!(published.activeNames||[]).includes('welcome-channel'))throw new Error('لم يؤكد Discord نشر أمر الترحيب.');
+   enabledNow=true;
+  }
   if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(command);
   else{
    const helper=document.createElement('textarea');helper.value=command;document.body.appendChild(helper);helper.select();
-   if(!document.execCommand('copy'))throw new Error('تعذر النسخ من المتصفح.');
-   helper.remove();
+   const copied=document.execCommand('copy');helper.remove();
+   if(!copied)throw new Error('تم نشر الأمر، لكن تعذر نسخه من المتصفح.');
   }
-  status('تم نسخ أمر الترحيب: '+command,'ok');
- }catch(error){status(error.message||'تعذر نسخ أمر الترحيب.','error');}
+  status(enabledNow?'تم تفعيل أمر الترحيب في Discord ونسخه: '+command:'أمر الترحيب منشور بالفعل وتم نسخه: '+command,'ok');
+ }catch(error){status(error.message||'تعذر تفعيل أو نسخ أمر الترحيب.','error');}
 }
 async function saveWelcome(){
  const button=$('saveWelcome');
