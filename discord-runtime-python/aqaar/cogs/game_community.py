@@ -981,6 +981,234 @@ class GameCommunityCog(commands.Cog):
             except discord.HTTPException:
                 pass
 
+    async def ensure_join_language_spaces(self, guild: discord.Guild, config: dict | None = None) -> dict:
+        """Create preset onboarding roles and isolate Arabic/English channel visibility."""
+        config = config if isinstance(config, dict) else (
+            await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        )
+        role_colours = {
+            "language_ar": 0x35B9A5, "language_en": 0x5C91E8,
+            "edition_bedrock": 0x55B96B, "edition_java": 0xC08A53,
+            "device_mobile": 0xA17BEA, "device_pc": 0x638EE8,
+            "device_console": 0xD17A9F, "creator": 0xE3A64B,
+        }
+        role_ids = dict(config.get("onboarding_role_ids", {}))
+        roles = {}
+        for key, colour in role_colours.items():
+            role = guild.get_role(int(role_ids.get(key, 0) or 0)) if role_ids.get(key) else None
+            if role is None:
+                role = discord.utils.get(guild.roles, name=ROLE_NAMES[key])
+            if role is None:
+                role = await guild.create_role(
+                    name=ROLE_NAMES[key], colour=discord.Colour(colour),
+                    permissions=discord.Permissions.none(),
+                    reason="REX إنشاء رتب أسئلة دخول ماينكرافت",
+                )
+            roles[key] = role
+            role_ids[key] = role.id
+
+        everyone = guild.default_role
+        owner_role = guild.get_role(int(config.get("owner_role_id", 0) or 0))
+        admin_role = guild.get_role(int(config.get("admin_role_id", 0) or 0))
+        moderator_role = guild.get_role(int(config.get("moderator_role_id", 0) or 0))
+        bot_member = guild.me
+
+        arabic_overwrites = {
+            everyone: discord.PermissionOverwrite(view_channel=False),
+            roles["language_ar"]: discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True,
+                connect=True, speak=True
+            ),
+        }
+        english_overwrites = {
+            everyone: discord.PermissionOverwrite(view_channel=False),
+            roles["language_en"]: discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True,
+                connect=True, speak=True
+            ),
+        }
+        for overwrites in (arabic_overwrites, english_overwrites):
+            for staff_role in (owner_role, admin_role, moderator_role):
+                if staff_role:
+                    overwrites[staff_role] = discord.PermissionOverwrite(
+                        view_channel=True, send_messages=True, read_message_history=True,
+                        connect=True, speak=True
+                    )
+            if bot_member:
+                overwrites[bot_member] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, manage_channels=True,
+                    read_message_history=True, connect=True, speak=True
+                )
+
+        arabic_category_names = {
+            f"{CATEGORY_EMOJIS['02 • COMMUNITY']}・{AR_CATEGORY_NAMES['02 • COMMUNITY']}",
+            f"{CATEGORY_EMOJIS['03 • SURVIVAL & WAR']}・{AR_CATEGORY_NAMES['03 • SURVIVAL & WAR']}",
+            "02 • COMMUNITY", "03 • SURVIVAL & WAR",
+        }
+        for category in guild.categories:
+            if category.name in arabic_category_names:
+                await category.edit(
+                    overwrites=arabic_overwrites,
+                    reason="REX تقييد قنوات المجتمع العربي لرتبة اللغة العربية",
+                )
+
+        english_category_name = "🌍・English Community"
+        english_category = discord.utils.get(guild.categories, name=english_category_name)
+        if english_category is None:
+            english_category = await guild.create_category(
+                english_category_name, overwrites=english_overwrites,
+                reason="REX إنشاء قسم المجتمع الإنجليزي",
+            )
+        else:
+            await english_category.edit(
+                overwrites=english_overwrites,
+                reason="REX تحديث صلاحيات قسم المجتمع الإنجليزي",
+            )
+
+        english_channels = (
+            "📜・rules", "📢・announcements", "🧭・server-guide",
+            "💬・general-chat", "🙋・introductions", "🖼️・media",
+            "🤝・looking-for-team", "🌲・survival-chat", "⚔️・pvp-chat",
+            "🗺️・war-planning",
+        )
+        for channel_name in english_channels:
+            channel = discord.utils.get(guild.text_channels, name=channel_name)
+            if channel is None:
+                await guild.create_text_channel(
+                    channel_name, category=english_category,
+                    overwrites=english_overwrites,
+                    reason="REX إنشاء قناة إنجليزية للأعضاء",
+                )
+            elif channel.category_id != english_category.id:
+                await channel.edit(
+                    category=english_category, overwrites=english_overwrites,
+                    sync_permissions=True,
+                    reason="REX نقل قناة إنجليزية إلى القسم الخاص بها",
+                )
+
+        english_voice_name = "🔊・English Voice"
+        english_voice = discord.utils.get(guild.voice_channels, name=english_voice_name)
+        if english_voice is None:
+            await guild.create_voice_channel(
+                english_voice_name, category=english_category,
+                overwrites=english_overwrites, reason="REX إنشاء صوتية إنجليزية",
+            )
+        elif english_voice.category_id != english_category.id:
+            await english_voice.edit(
+                category=english_category, overwrites=english_overwrites,
+                sync_permissions=True, reason="REX نقل الصوتية الإنجليزية",
+            )
+
+        config["onboarding_role_ids"] = role_ids
+        config["english_category_id"] = english_category.id
+        config.setdefault("join_questions_enabled", True)
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        return roles
+
+    async def complete_join_onboarding(
+        self, guild: discord.Guild, member: discord.Member, answers: dict[str, str]
+    ) -> bool:
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        role_ids = config.get("onboarding_role_ids", {})
+        role_keys = (
+            "language_ar", "language_en", "edition_bedrock", "edition_java",
+            "device_mobile", "device_pc", "device_console", "creator",
+        )
+        roles = {
+            key: guild.get_role(int(role_ids.get(key, 0) or 0))
+            for key in role_keys
+        } if isinstance(role_ids, dict) else {}
+        if any(role is None for role in roles.values()):
+            roles = await self.ensure_join_language_spaces(guild, config)
+
+        selected = {
+            "language_ar": answers.get("language") == "ar",
+            "language_en": answers.get("language") == "en",
+            "edition_bedrock": answers.get("edition") == "bedrock",
+            "edition_java": answers.get("edition") == "java",
+            "device_mobile": answers.get("device") == "mobile",
+            "device_pc": answers.get("device") == "pc",
+            "device_console": answers.get("device") == "console",
+            "creator": answers.get("creator") == "yes",
+        }
+        groups = (
+            ("language_ar", "language_en"),
+            ("edition_bedrock", "edition_java"),
+            ("device_mobile", "device_pc", "device_console"),
+            ("creator",),
+        )
+        remove_roles, add_roles = [], []
+        for group in groups:
+            for key in group:
+                role = roles.get(key)
+                if role is None:
+                    continue
+                if selected.get(key):
+                    if role not in member.roles:
+                        add_roles.append(role)
+                elif role in member.roles:
+                    remove_roles.append(role)
+
+        member_role_id = int(config.get("member_role_id", 0) or 0)
+        member_role = guild.get_role(member_role_id) if member_role_id else None
+        if member_role and member_role not in member.roles:
+            add_roles.append(member_role)
+        try:
+            if remove_roles:
+                await member.remove_roles(*remove_roles, reason="REX تحديث اختيارات اللاعب")
+            if add_roles:
+                await member.add_roles(*add_roles, reason="REX إكمال أسئلة دخول Minecraft")
+            role_granted = member_role is None or member_role in member.roles or member_role in add_roles
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.exception(
+                "Could not assign REX onboarding roles to member %s in guild %s",
+                member.id, guild.id
+            )
+            role_granted = False
+
+        await self.bot.db.set_setting(
+            guild.id, f"rex_onboarding_member:{member.id}",
+            {"answers": dict(answers), "completed_at": int(time.time())},
+        )
+
+        log_id = int(config.get("join_log_channel_id", 0) or 0)
+        log_channel = guild.get_channel(log_id) if log_id else None
+        if isinstance(log_channel, discord.TextChannel):
+            language = answers.get("language", "ar")
+            values = {
+                "language": (("العربية" if answers.get("language") == "ar" else "الإنجليزية")
+                             if language == "ar" else
+                             ("Arabic" if answers.get("language") == "ar" else "English")),
+                "edition": (("بدروك" if answers.get("edition") == "bedrock" else "جافا")
+                            if language == "ar" else
+                            ("Bedrock" if answers.get("edition") == "bedrock" else "Java")),
+                "device": ({"mobile":"جوال","pc":"كمبيوتر","console":"كونسول"}.get(answers.get("device"), "—")
+                           if language == "ar" else
+                           {"mobile":"Phone","pc":"PC","console":"Console"}.get(answers.get("device"), "—")),
+                "creator": (("نعم" if answers.get("creator") == "yes" else "لا")
+                            if language == "ar" else
+                            ("Yes" if answers.get("creator") == "yes" else "No")),
+            }
+            labels = (
+                {"language":"اللغة","edition":"نسخة اللعبة","device":"الجهاز","creator":"صناعة المحتوى"}
+                if language == "ar" else
+                {"language":"Language","edition":"Edition","device":"Device","creator":"Content creator"}
+            )
+            embed = discord.Embed(
+                title="📝 إجابات أسئلة دخول REX",
+                description=f"العضو: {member.mention}\nالمعرّف: `{member.id}`",
+                colour=discord.Colour(0x7652D6),
+            )
+            for key in ("language", "edition", "device", "creator"):
+                embed.add_field(name=labels[key], value=values[key], inline=True)
+            try:
+                await log_channel.send(
+                    embed=embed, allowed_mentions=discord.AllowedMentions.none()
+                )
+            except discord.HTTPException:
+                self.bot.logger.exception("Could not log REX onboarding answers for %s", member.id)
+        return role_granted
+
     async def localize_rex_guild(self, guild: discord.Guild) -> dict[str, int]:
         """Rename only the known REX-managed categories, channels, voice channels and roles."""
         changed = {"categories": 0, "channels": 0, "voice": 0, "roles": 0}
@@ -1033,6 +1261,13 @@ class GameCommunityCog(commands.Cog):
             "war_role_id": ROLE_NAMES["war"],
             "member_role_id": ROLE_NAMES["member"],
         }
+        onboarding_ids = config.get("onboarding_role_ids", {})
+        for role_key in ("language_ar", "edition_bedrock", "edition_java", "device_mobile", "device_pc", "device_console", "creator"):
+            role_id = int(onboarding_ids.get(role_key, 0) or 0) if isinstance(onboarding_ids, dict) else 0
+            role = guild.get_role(role_id) if role_id else None
+            if role and role.name != ROLE_NAMES[role_key]:
+                await role.edit(name=ROLE_NAMES[role_key], reason="REX تعريب أسماء رتب تفضيلات الأعضاء")
+                changed["roles"] += 1
         for key, target in role_targets.items():
             role_id = int(config.get(key, 0) or 0)
             role = guild.get_role(role_id) if role_id else None
@@ -1226,7 +1461,7 @@ class GameCommunityCog(commands.Cog):
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث الأيقونة وصورة الحساب والبانر المتحرك من الشعار الموجود.\n"
                 "👋 **تجربة الترحيب:** ينشر نموذجاً متحركاً بصورتك واسمك دون تسجيل.\n"
-                "📝 **إضافة سؤال دخول:** أضف حتى 5 أسئلة تظهر للعضو الجديد قبل منحه رتبة العضو.\n"
+                "📝 **إضافة الأسئلة:** فعّل أسئلة الاختيار الجاهزة للغة ونسخة ماينكرافت والجهاز وصناعة المحتوى.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6),
@@ -1367,6 +1602,16 @@ class GameCommunityCog(commands.Cog):
         pvp_role = await self._ensure_role(guild, "pvp", 0xD94B55)
         war_role = await self._ensure_role(guild, "war", 0xE29B39)
         member_role = await self._ensure_role(guild, "member", 0x7B65D8)
+        onboarding_colours = {
+            "language_ar": 0x35B9A5, "language_en": 0x5C91E8,
+            "edition_bedrock": 0x55B96B, "edition_java": 0xC08A53,
+            "device_mobile": 0xA17BEA, "device_pc": 0x638EE8,
+            "device_console": 0xD17A9F, "creator": 0xE3A64B,
+        }
+        onboarding_roles = {
+            key: await self._ensure_role(guild, key, colour)
+            for key, colour in onboarding_colours.items()
+        }
         owner_member = guild.get_member(guild.owner_id)
         if owner_member is None:
             try:
@@ -1406,7 +1651,7 @@ class GameCommunityCog(commands.Cog):
             staff[bot_member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True)
         member_only = {
             everyone: discord.PermissionOverwrite(view_channel=False),
-            member_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
+            onboarding_roles["language_ar"]: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
             moderator_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
             admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
             owner_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
@@ -1481,12 +1726,17 @@ class GameCommunityCog(commands.Cog):
             "join_log_channel_id": channel_map["join-leave-log"].id,
             "ticket_panel_channel_id": channel_map["open-a-ticket"].id,
             "admin_panel_channel_id": channel_map["admin-panel"].id,
+            "onboarding_role_ids": {key: role.id for key, role in onboarding_roles.items()},
+            "join_questions_enabled": True,
+            "community_category_id": categories["community"].id,
+            "pvp_category_id": categories["pvp"].id,
         }
         old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
         for preserved_key in ("ticket_panel_message_id","admin_panel_message_id","welcome_panel_message_id","onboarding_questions"):
             if old_config.get(preserved_key):
                 config[preserved_key]=old_config[preserved_key]
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        await self.ensure_join_language_spaces(guild, config)
 
         admin_panel_embed = discord.Embed(
             title="🎛️ لوحة إدارة REX",
@@ -1495,7 +1745,7 @@ class GameCommunityCog(commands.Cog):
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة الحساب والبانر المتحرك للبوت.\n"
-                "📝 **أسئلة الدخول:** أضف حتى 5 أسئلة تظهر للعضو الجديد قبل منحه رتبة العضو.\n"
+                "📝 **إضافة الأسئلة:** فعّل أسئلة الاختيار الجاهزة للغة ونسخة ماينكرافت والجهاز وصناعة المحتوى.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6)
@@ -1619,7 +1869,7 @@ class GameCommunityCog(commands.Cog):
             await target.send(
                 "✅ **تم تجهيز سيرفر REX**\n"
                 "ماينكرافت • البقاء • القتال • الحروب • التحالفات • الدعم • التذاكر والحماية.\n"
-                "تُضاف رتبة العضو تلقائيًا عند دخوله."
+                "يختار العضو لغته ونسخة ماينكرافت وجهازه، ثم تُفتح له قنوات لغته المناسبة."
             )
         except discord.HTTPException:
             pass
@@ -1643,6 +1893,10 @@ class GameCommunityCog(commands.Cog):
                 continue
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
             if config:
+                try:
+                    await self.ensure_join_language_spaces(guild, config)
+                except (discord.Forbidden, discord.HTTPException):
+                    self.bot.logger.exception("Could not restore REX onboarding roles/channels in guild %s",guild.id)
                 try:
                     await self.refresh_rex_branding(guild,update_bot_avatar=True)
                 except (discord.Forbidden,discord.HTTPException):
@@ -1672,19 +1926,15 @@ class GameCommunityCog(commands.Cog):
                 f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام.")
             joins.clear()
 
-        # When custom onboarding is enabled, grant the member role only after they answer.
-        raw_questions = config.get("onboarding_questions", [])
-        questions = (
-            [str(item).strip() for item in raw_questions if str(item).strip()][:5]
-            if isinstance(raw_questions, list) else []
-        )
-        member_role_id=int(config.get("member_role_id",0) or 0)
-        member_role=member.guild.get_role(member_role_id) if member_role_id else None
-        if not questions and member_role and member_role not in member.roles:
+        # New REX members receive four preset choice questions before member access.
+        questions_enabled = bool(config.get("join_questions_enabled", True))
+        member_role_id = int(config.get("member_role_id", 0) or 0)
+        member_role = member.guild.get_role(member_role_id) if member_role_id else None
+        if not questions_enabled and member_role and member_role not in member.roles:
             try:
-                await member.add_roles(member_role,reason="REX welcome auto-role (no onboarding questions configured)")
-            except (discord.Forbidden,discord.HTTPException):
-                self.bot.logger.exception("Could not assign the REX member role to %s",member.id)
+                await member.add_roles(member_role, reason="REX welcome auto-role: onboarding disabled")
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.exception("Could not assign the REX member role to %s", member.id)
 
         welcome=member.guild.get_channel(int(config.get("welcome_channel_id",0)))
         if isinstance(welcome,discord.TextChannel):
@@ -1697,7 +1947,7 @@ class GameCommunityCog(commands.Cog):
                 title="🎉 عضو جديد انضم إلى REX!",
                 description=(
                     f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
-                    + ("\n\n📝 أكمل أسئلة الدخول بالضغط على الزر أسفل الرسالة، وستُمنح رتبة العضو بعد الإجابة." if questions else "")
+                    + ("\n\n📝 اضغط الزر أسفل الرسالة واختر إجاباتك لتظهر لك قنوات لغتك." if questions_enabled else "")
                 ),
                 colour=discord.Colour(0x7652D6)
             )
@@ -1709,10 +1959,10 @@ class GameCommunityCog(commands.Cog):
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
-                    content=member.mention if questions else None,
+                    content=member.mention if questions_enabled else None,
                     embed=card,
                     file=welcome_file,
-                    view=RexJoinQuestionsView(self.bot) if questions else None,
+                    view=RexJoinQuestionsView(self.bot) if questions_enabled else None,
                     allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
                 )
                 self.bot.logger.info("REX animated welcome sent for member %s in guild %s",member.id,member.guild.id)
