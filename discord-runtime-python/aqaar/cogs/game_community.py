@@ -1144,48 +1144,39 @@ class GameCommunityCog(commands.Cog):
         self._pending_ticket_replies: dict[int, asyncio.Task] = {}
 
     async def cog_load(self):
-        # Temporary diagnostics to capture the existing /setup implementation.
+        # Temporary line-numbered inspection of the server-builder workflow.
         try:
             import ast
             from pathlib import Path
             app_root = Path(__file__).resolve().parents[1]
             targets = (
-                (app_root / "cogs" / "setup.py", {"SetupCog"}, {"setup", "_publish_ticket_panel"}),
-                (app_root / "templates.py", set(), {"build_template"}),
-                (app_root / "views.py", set(), {"TicketPanelView", "TicketOpenModal", "TicketControlView"}),
+                (app_root / "cogs" / "setup.py", {"setup", "_publish_ticket_panel"}),
+                (app_root / "templates.py", {"build_template"}),
+                (app_root / "views.py", {"TicketPanelView", "TicketOpenModal", "TicketControlView"}),
             )
-            for path, classes, names in targets:
+            for path, wanted in targets:
                 if not path.exists():
                     continue
-                source = path.read_text(encoding="utf-8")
-                tree = ast.parse(source)
+                source_lines = path.read_text(encoding="utf-8").splitlines()
+                tree = ast.parse("\\n".join(source_lines))
                 for node in ast.walk(tree):
-                    selected = (
-                        isinstance(node, ast.ClassDef) and node.name in names
-                    ) or (
-                        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                        and node.name in names
-                    )
-                    if not selected:
+                    name = getattr(node, "name", "")
+                    if name not in wanted:
                         continue
-                    if classes and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        parent_class = next(
-                            (parent for parent in ast.walk(tree)
-                             if isinstance(parent, ast.ClassDef) and node in parent.body),
-                            None,
-                        )
-                        if parent_class is None or parent_class.name not in classes:
-                            continue
-                    snippet = ast.get_source_segment(source, node) or ""
-                    label = f"{path.name}:{getattr(node, 'name', '?')}"
-                    for index in range(0, len(snippet), 2200):
+                    start = max(1, getattr(node, "lineno", 1))
+                    end = min(len(source_lines), getattr(node, "end_lineno", start))
+                    section = "\\n".join(
+                        f"{line_no}: {source_lines[line_no-1]}"
+                        for line_no in range(start, end+1)
+                    )
+                    for offset in range(0, len(section), 1300):
                         self.bot.logger.warning(
-                            "AQAR_SETUP_SOURCE %s part %s: %s",
-                            label, index // 2200 + 1,
-                            snippet[index:index+2200].replace("\\n", " | "),
+                            "AQAR_SETUP_LINES %s:%s %s",
+                            path.name, name,
+                            section[offset:offset+1300].replace("\\n", " | "),
                         )
         except Exception:
-            self.bot.logger.exception("AQAR setup source inspection failed")
+            self.bot.logger.exception("AQAR setup line inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
