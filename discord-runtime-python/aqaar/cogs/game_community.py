@@ -1020,7 +1020,7 @@ class GameCommunityCog(commands.Cog):
     async def _load_custom_welcome_background(self, channel: discord.TextChannel) -> bytes | None:
         """Load the public owner-selected image marker from the welcome channel topic."""
         match = re.search(
-            r"\\[AQAR_WELCOME_IMAGE=(https://[^\\]\\s]+)\\]",
+            r"\[AQAR_WELCOME_IMAGE=(https://[^\]\s]+)\]",
             str(channel.topic or ""),
         )
         if not match:
