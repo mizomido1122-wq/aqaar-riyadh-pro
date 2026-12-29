@@ -554,7 +554,11 @@ class GameCommunityCog(commands.Cog):
                 await channel.edit(reason="REX decorated voice channel layout",**changes)
         return channel
 
-    async def setup_rex(self, guild: discord.Guild, announce_channel: discord.abc.Messageable | None = None):
+    async def setup_rex(
+        self, guild: discord.Guild,
+        announce_channel: discord.abc.Messageable | None = None,
+        setup_by: discord.Member | None = None
+    ):
         me = guild.me
         required = ("manage_guild", "manage_roles", "manage_channels", "manage_messages", "moderate_members")
         missing = [perm for perm in required if not getattr(me.guild_permissions, perm, False)] if me else list(required)
@@ -582,11 +586,16 @@ class GameCommunityCog(commands.Cog):
                 owner_member = None
         if owner_member and owner_role not in owner_member.roles:
             await owner_member.add_roles(owner_role, reason="REX actual server owner role")
+        if setup_by and setup_by.guild.id == guild.id and setup_by.id != guild.owner_id and admin_role not in setup_by.roles:
+            await setup_by.add_roles(admin_role, reason="REX setup administrator")
         # Keep the owner label above the admin role in hierarchy, without granting Administrator.
         try:
             if owner_role.position <= admin_role.position:
-                await owner_role.edit(position=admin_role.position + 1, reason="REX owner role hierarchy")
-        except discord.HTTPException:
+                await guild.edit_role_positions(
+                    positions={owner_role: admin_role.position + 1},
+                    reason="REX owner role hierarchy"
+                )
+        except (discord.HTTPException, TypeError):
             self.bot.logger.warning("Could not move the REX owner role above admin")
 
         everyone = guild.default_role
@@ -814,7 +823,7 @@ class GameCommunityCog(commands.Cog):
                 return
             try:
                 await message.channel.send("⚔️ بدأت تجهيز **REX**. سأُنشئ أقسام Minecraft والحماية والترحيب والتذاكر.")
-                await self.setup_rex(message.guild, message.channel)
+                await self.setup_rex(message.guild, message.channel, message.author)
             except Exception as exc:
                 self.bot.logger.exception("REX setup from chat message failed")
                 await message.channel.send(f"تعذر تجهيز REX: {str(exc)[:250]}")
@@ -856,7 +865,7 @@ class GameCommunityCog(commands.Cog):
     async def setup_rex_command(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            channels, categories = await self.setup_rex(interaction.guild, interaction.channel)
+            channels, categories = await self.setup_rex(interaction.guild, interaction.channel, interaction.user)
             await interaction.followup.send(
                 f"اكتمل تجهيز **REX**. تم إعداد {categories} أقسام و{channels} قناة نصية، "
                 "مع رتب التسجيل والترحيب والتذاكر والحماية الأساسية.",
