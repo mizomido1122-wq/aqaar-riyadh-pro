@@ -1152,7 +1152,7 @@ class GameCommunityCog(commands.Cog):
             targets = (
                 (app_root / "cogs" / "setup.py", {"setup", "_publish_ticket_panel"}),
                 (app_root / "templates.py", {"build_template"}),
-                (app_root / "views.py", {"TicketPanelView", "TicketOpenModal", "TicketControlView"}),
+                (app_root / "views.py", {"SetupConfirmView", "TicketPanelView", "TicketOpenModal", "TicketControlView"}),
             )
             for path, wanted in targets:
                 if not path.exists():
