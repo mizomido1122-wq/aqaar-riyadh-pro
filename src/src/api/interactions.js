@@ -658,9 +658,9 @@ async function setWelcomeChannel(guildId, channelId, token, interaction) {
   if (!channel) throw new Error('القناة المحددة غير موجودة أو ليست قناة نصية.');
   await discordApi('/guilds/' + guildId, token, {
     method: 'PATCH',
-    body: { system_channel_id: channel.id, system_channel_flags: 0 }
+    body: { system_channel_id: channel.id, system_channel_flags: 1 }
   });
-  return 'تم تعيين قناة الترحيب الرسمية إلى <#' + channel.id + '>. سيعرض Discord رسالة الدخول الافتراضية للأعضاء الجدد.';
+  return 'تم تعيين قناة الترحيب الرسمية إلى <#' + channel.id + '>. سيستخدم البوت بطاقة الترحيب المتحركة بدلاً من رسالة Discord الافتراضية المكررة.';
 }
 
 function parseTicketTopic(topic) {
