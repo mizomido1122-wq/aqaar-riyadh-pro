@@ -94,7 +94,7 @@ module.exports = async function welcomeArt(req, res) {
       discordRequest('/guilds/' + guildId + '/channels', token)
     ]);
     const selected = channels.find(channel =>
-      channel.id === channelId && channel.guild_id === guildId && [0, 5].includes(channel.type)
+      channel.id === channelId && [0, 5].includes(channel.type)
     );
     if (!selected) return send(res, 400, { ok: false, error: 'القناة المحددة ليست قناة نصية في هذا السيرفر.' });
 
