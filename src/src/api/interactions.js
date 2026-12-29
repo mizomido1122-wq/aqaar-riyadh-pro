@@ -2203,7 +2203,7 @@ async function runLocalCommand(interaction, commandName) {
         'https://discord-ai-manager-ar.vercel.app/admin.html',
         '',
         'سجّل الدخول بحساب Discord نفسه الذي تستخدمه هنا، ثم اختر السيرفر الذي تملك صلاحية إدارته.'
-      ].join('\\n');
+      ].join('\n');
     case 'help':
       return [
         '**أوامر AQAR Discord**',
