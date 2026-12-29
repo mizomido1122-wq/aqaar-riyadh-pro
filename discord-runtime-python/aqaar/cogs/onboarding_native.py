@@ -65,46 +65,46 @@ def option_channels(
 
 QUESTIONS = [
     {
-        "title": "Which language do you speak?",
+        "title": "وش لغتك؟",
         "required": True,
         "single_select": False,
         "options": [
-            ("Arabic", "للتحدث بالعربية", "🗣️"),
-            ("English", "للتحدث بالإنجليزية", "🌐"),
+            ("Arabic", "محتوى وقنوات باللغة العربية", "🗣️"),
+            ("English", "English channels and conversations", "🌐"),
         ],
     },
     {
-        "title": "What are you interested in?",
+        "title": "وش الأشياء اللي تهتم فيها؟",
         "required": True,
         "single_select": False,
         "options": [
-            ("الألعاب", "Gaming and game discussions", "🎮"),
-            ("الدردشة والمجتمع", "Chatting and meeting people", "💬"),
-            ("الأخبار والإعلانات", "News and announcements", "📢"),
-            ("الفعاليات والمسابقات", "Events and competitions", "🏆"),
-            ("الدعم والمساعدة", "Help and technical support", "🛟"),
+            ("الألعاب", "الألعاب ومناقشاتها", "🎮"),
+            ("الدردشة والمجتمع", "الدردشة والتعرّف على الأعضاء", "💬"),
+            ("الأخبار والإعلانات", "الأخبار والإعلانات المهمة", "📢"),
+            ("الفعاليات والمسابقات", "الفعاليات والمسابقات", "🏆"),
+            ("الدعم والمساعدة", "المساعدة والدعم الفني", "🛟"),
         ],
     },
     {
-        "title": "How do you prefer to participate?",
+        "title": "كيف تفضّل تشارك في السيرفر؟",
         "required": True,
         "single_select": False,
         "options": [
-            ("المحادثات الكتابية", "Text channels", "⌨️"),
-            ("المحادثات الصوتية", "Voice channels", "🎙️"),
-            ("المسابقات والتحديات", "Games and competitions", "🥇"),
-            ("مساعدة الأعضاء", "Helping other members", "🤝"),
+            ("المحادثات الكتابية", "المحادثات الكتابية", "⌨️"),
+            ("المحادثات الصوتية", "المحادثات الصوتية", "🎙️"),
+            ("المسابقات والتحديات", "الألعاب والتحديات", "🥇"),
+            ("مساعدة الأعضاء", "مساعدة بقية الأعضاء", "🤝"),
         ],
     },
     {
-        "title": "Which notifications would you like to receive?",
+        "title": "وش الإشعارات اللي تبي توصلك؟",
         "required": True,
         "single_select": False,
         "options": [
-            ("الإعلانات المهمة", "Important announcements", "📣"),
-            ("الفعاليات", "Events and activities", "🎉"),
-            ("السحوبات", "Giveaways", "🎁"),
-            ("التحديثات والاستطلاعات", "Updates and polls", "🗳️"),
+            ("الإعلانات المهمة", "الإعلانات المهمة", "📣"),
+            ("الفعاليات", "الفعاليات والأنشطة", "🎉"),
+            ("السحوبات", "السحوبات", "🎁"),
+            ("التحديثات والاستطلاعات", "التحديثات والاستطلاعات", "🗳️"),
         ],
     },
 ]
@@ -128,11 +128,14 @@ def build_prompts(
     next_id,
     guild: discord.Guild,
     default_channels: list[discord.TextChannel],
+    english_enabled: bool = True,
 ) -> list[dict]:
     prompts = []
     for question in QUESTIONS:
         options = []
         for title, description, emoji in question["options"]:
+            if title == "English" and not english_enabled:
+                continue
             associated_channels = option_channels(guild, default_channels, title)
             options.append({
                 "id": next_id(),
@@ -258,7 +261,16 @@ class OnboardingCog(commands.Cog):
                 )
                 return
 
-            prompts = build_prompts(make_snowflake_factory(), guild, default_channels)
+            server_settings = await self.bot.db.get_setting(
+                guild.id, "rex_setup_config", {}
+            )
+            english_enabled = not (
+                isinstance(server_settings, dict)
+                and server_settings.get("english_channels_enabled") is False
+            )
+            prompts = build_prompts(
+                make_snowflake_factory(), guild, default_channels, english_enabled
+            )
             if any(
                 not option["channel_ids"] and not option["role_ids"]
                 for prompt in prompts

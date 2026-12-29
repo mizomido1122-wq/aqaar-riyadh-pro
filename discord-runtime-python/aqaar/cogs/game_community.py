@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import re
@@ -479,77 +480,96 @@ class TicketCloseView(discord.ui.View):
 
     @discord.ui.button(label="إغلاق التذكرة",style=discord.ButtonStyle.danger,
                        emoji="🗄️",custom_id="rex:ticket:close")
-    async def close_ticket(self,interaction:discord.Interaction,button:discord.ui.Button):
-        channel=interaction.channel
-        if not isinstance(channel,discord.TextChannel) or not channel.topic or not channel.topic.startswith("rex-ticket:"):
-            await interaction.response.send_message("هذه ليست تذكرة مفتوحة من نظام REX.",ephemeral=True)
+    async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        channel = interaction.channel
+        if not isinstance(channel, discord.TextChannel) or not channel.topic or not channel.topic.startswith("rex-ticket:"):
+            await interaction.response.send_message(
+                "هذه ليست تذكرة مفتوحة من نظام REX.", ephemeral=True
+            )
             return
-        config=await self.bot.db.get_setting(interaction.guild_id,"rex_setup_config") or {}
-        staff_ids=[config.get("owner_role_id"),config.get("admin_role_id"),config.get("moderator_role_id")]
-        member=interaction.user if isinstance(interaction.user,discord.Member) else None
-        is_staff=bool(member and (
-            member.guild_permissions.manage_guild or member.guild_permissions.administrator or
-            any(role and any(r.id==int(role) for r in member.roles) for role in staff_ids if role)
-        ))
+        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
+        staff_ids = [
+            config.get("owner_role_id"),
+            config.get("admin_role_id"),
+            config.get("moderator_role_id"),
+        ]
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        is_staff = bool(member and self.bot.get_cog("GameCommunityCog")._is_ticket_staff(member, config))
         try:
-            owner_id=int(channel.topic.split(":")[1])
-        except (ValueError,IndexError):
-            owner_id=0
+            owner_id = int(channel.topic.split(":")[1])
+        except (ValueError, IndexError):
+            owner_id = 0
         if not owner_id:
-            await interaction.response.send_message("بيانات صاحب التذكرة غير صالحة.",ephemeral=True)
+            await interaction.response.send_message(
+                "بيانات صاحب التذكرة غير صالحة.", ephemeral=True
+            )
             return
-        if interaction.user.id!=owner_id and not is_staff:
-            await interaction.response.send_message("إغلاق التذكرة لصاحبها أو الإدارة فقط.",ephemeral=True)
+        if interaction.user.id != owner_id and not is_staff:
+            await interaction.response.send_message(
+                "حذف التذكرة لصاحبها أو الإدارة فقط.", ephemeral=True
+            )
             return
 
-        # Acknowledge first so Discord does not expire the interaction during channel edits.
-        await interaction.response.defer(ephemeral=True,thinking=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            owner=interaction.guild.get_member(owner_id)
-            if owner is None:
-                try:
-                    owner=await interaction.guild.fetch_member(owner_id)
-                except (discord.NotFound,discord.Forbidden,discord.HTTPException):
-                    owner=None
-            overwrites=dict(channel.overwrites)
-            if owner:
-                overwrites[owner]=discord.PermissionOverwrite(
-                    view_channel=False,send_messages=False,read_message_history=False
+            transcript_lines = []
+            async for item in channel.history(limit=500, oldest_first=True):
+                timestamp = item.created_at.strftime("%Y-%m-%d %H:%M:%S UTC")
+                content = (item.content or "").replace("\n", " ")[:1500]
+                attachments = " ".join(att.url for att in item.attachments)
+                transcript_lines.append(
+                    f"[{timestamp}] {item.author}: {content}"
+                    + (f" | مرفقات: {attachments}" if attachments else "")
                 )
-            base_name=channel.name
-            if base_name.startswith("🗄️・مغلقة-"):
-                base_name=base_name[len("🗄️・مغلقة-"):]
-            elif base_name.startswith("closed-"):
-                base_name=base_name[len("closed-"):]
-            await channel.edit(
-                name=f"🗄️・مغلقة-{base_name}"[:100],
-                topic=f"rex-closed-ticket:{owner_id}",
-                overwrites=overwrites,
-                reason=f"REX ticket closed by {interaction.user}"
+            transcript = io.BytesIO(
+                ("\n".join(transcript_lines) or "لا توجد رسائل نصية في التذكرة.").encode("utf-8")
             )
-            try:
-                await channel.send(f"🔒 أُغلقت التذكرة بواسطة {interaction.user.mention}. تم حفظ المحادثة.")
-            except discord.HTTPException:
-                self.bot.logger.warning("Ticket %s closed, but the closure notice could not be posted",channel.id)
-            await interaction.followup.send(
-                "✅ تم إغلاق التذكرة فعلياً وإخفاؤها عن صاحبها. بقيت المحادثة محفوظة للإدارة.",
-                ephemeral=True
+            transcript.seek(0)
+            transcript_file = discord.File(
+                transcript, filename=f"{channel.name}-transcript.txt"
             )
+            log_id = int(config.get("mod_log_channel_id", 0) or 0)
+            log_channel = interaction.guild.get_channel(log_id) if log_id else None
+            saved_to_log = isinstance(log_channel, discord.TextChannel)
+            if saved_to_log:
+                await log_channel.send(
+                    content=f"نسخة محادثة التذكرة **{channel.name}** | أغلقت بواسطة {interaction.user.mention}",
+                    file=transcript_file,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            await channel.delete(reason=f"REX ticket deleted by {interaction.user}")
+            if saved_to_log:
+                await interaction.followup.send(
+                    "✅ تم حذف غرفة التذكرة وحفظ نسخة المحادثة في سجل الإدارة.",
+                    ephemeral=True,
+                )
+            else:
+                transcript.seek(0)
+                await interaction.followup.send(
+                    "✅ تم حذف غرفة التذكرة. لا توجد قناة سجل محددة، لذلك أرفقت نسخة المحادثة هنا.",
+                    file=discord.File(transcript, filename=f"{channel.name}-transcript.txt"),
+                    ephemeral=True,
+                )
         except discord.Forbidden:
             await interaction.followup.send(
-                "تعذر إغلاق التذكرة: يحتاج البوت صلاحية إدارة القنوات وتعديل أذونات القناة.",
-                ephemeral=True
+                "تعذر حذف التذكرة أو حفظ نسختها. تأكد أن البوت يملك Manage Channels وصلاحية إرسال الملفات في قناة السجل.",
+                ephemeral=True,
             )
         except discord.HTTPException as exc:
-            self.bot.logger.exception("REX ticket close failed for channel %s",channel.id)
+            self.bot.logger.exception(
+                "REX ticket deletion failed for channel %s", channel.id
+            )
             await interaction.followup.send(
-                f"تعذر إغلاق التذكرة من Discord: {str(exc)[:300]}",
-                ephemeral=True
+                f"تعذر حذف التذكرة من Discord: {str(exc)[:300]}",
+                ephemeral=True,
             )
         except Exception:
-            self.bot.logger.exception("Unexpected REX ticket close failure for channel %s",channel.id)
-            await interaction.followup.send("حدث خطأ غير متوقع أثناء إغلاق التذكرة.",ephemeral=True)
-
+            self.bot.logger.exception(
+                "Unexpected REX ticket deletion failure for channel %s", channel.id
+            )
+            await interaction.followup.send(
+                "حدث خطأ غير متوقع أثناء حذف التذكرة.", ephemeral=True
+            )
 
 REX_JOIN_QUESTIONS = [
     {
@@ -777,6 +797,12 @@ class RexWelcomeLanguageSelect(discord.ui.Select):
             )
             return
         config = await self.bot.db.get_setting(interaction.guild.id, "rex_setup_config") or {}
+        if self.values[0] == "en" and config.get("english_channels_enabled", True) is False:
+            await interaction.response.send_message(
+                "تم إيقاف الرومات الإنجليزية في هذا السيرفر. اختر العربية من فضلك.",
+                ephemeral=True,
+            )
+            return
         if not config.get("join_questions_enabled", True):
             await interaction.response.send_message(
                 "أسئلة الدخول غير مفعلة حالياً. راجع إدارة السيرفر.",
@@ -1001,6 +1027,111 @@ class RexAdminPanelView(discord.ui.View):
             ephemeral=True,
         )
 
+    @discord.ui.button(
+        label="إزالة رومات الإنجليزية",
+        style=discord.ButtonStyle.danger,
+        emoji="🇬🇧",
+        custom_id="rex:admin:remove_english",
+        row=2,
+    )
+    async def remove_english_channels(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True
+            )
+            return
+        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
+        if config.get("english_channels_enabled", True) is False:
+            await interaction.response.send_message(
+                "الرومات الإنجليزية متوقفة بالفعل.", ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            "تأكيد الحذف: سيتم حذف قسم **English Community** والقنوات الموجودة داخله فقط. "
+            "لن ألمس أي قناة إنجليزية خارج هذا القسم. هل تريد المتابعة؟",
+            ephemeral=True,
+            view=RexEnglishChannelsConfirmView(
+                self.bot, interaction.guild_id, interaction.user.id
+            ),
+        )
+
+
+class RexEnglishChannelsConfirmView(discord.ui.View):
+    def __init__(self, bot, guild_id: int, user_id: int):
+        super().__init__(timeout=60)
+        self.bot = bot
+        self.guild_id = guild_id
+        self.user_id = user_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.guild_id != self.guild_id or interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "هذا التأكيد مخصص للشخص الذي بدأ العملية فقط.", ephemeral=True
+            )
+            return False
+        panel = RexAdminPanelView(self.bot)
+        if not await panel._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الإجراء لمالك السيرفر والإدارة فقط.", ephemeral=True
+            )
+            return False
+        return True
+
+    @discord.ui.button(
+        label="نعم، احذف الرومات الإنجليزية",
+        style=discord.ButtonStyle.danger,
+        emoji="🗑️",
+        custom_id="rex:admin:confirm_remove_english",
+    )
+    async def confirm_remove(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None or interaction.guild is None:
+            await interaction.edit_original_response(
+                content="تعذر تحميل وحدة إدارة السيرفر.", embed=None, view=None
+            )
+            return
+        try:
+            removed = await cog.disable_english_spaces(interaction.guild)
+            await interaction.edit_original_response(
+                content=(
+                    f"تم إيقاف الرومات الإنجليزية وحذف {removed} عنصرًا من قسم English Community. "
+                    "لن يعيد البوت إنشاءها تلقائيًا بعد إعادة التشغيل."
+                ),
+                embed=None,
+                view=None,
+            )
+        except discord.Forbidden:
+            await interaction.edit_original_response(
+                content="تعذر الحذف. أعطِ البوت صلاحية Manage Channels ورتبته فوق القنوات المطلوبة.",
+                embed=None,
+                view=None,
+            )
+        except discord.HTTPException as exc:
+            self.bot.logger.exception(
+                "Could not disable English channels in guild %s", self.guild_id
+            )
+            await interaction.edit_original_response(
+                content=f"تعذر حذف بعض القنوات: {str(exc)[:250]}",
+                embed=None,
+                view=None,
+            )
+
+    @discord.ui.button(
+        label="إلغاء",
+        style=discord.ButtonStyle.secondary,
+        emoji="↩️",
+        custom_id="rex:admin:cancel_remove_english",
+    )
+    async def cancel_remove(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(
+            content="تم إلغاء حذف الرومات الإنجليزية. لم يتم تغيير أي شيء.",
+            embed=None,
+            view=None,
+        )
+
 
 class GameCommunityCog(commands.Cog):
     def __init__(self, bot):
@@ -1010,66 +1141,21 @@ class GameCommunityCog(commands.Cog):
         self._join_bursts = defaultdict(deque)
         self._bot_avatar_updated = False
         self._bot_banner_updated = False
+        self._pending_ticket_replies: dict[int, asyncio.Task] = {}
 
     async def cog_load(self):
-        # Temporary targeted source inspection for all ticket implementations.
-        try:
-            import ast
-            from pathlib import Path
-            cogs_dir = Path(__file__).resolve().parent
-            for source_path in sorted(cogs_dir.glob("*.py")):
-                source = source_path.read_text(encoding="utf-8")
-                if not any(word in source.casefold() for word in ("ticket", "support")) and source_path.stem not in {"tickets", "setup"}:
-                    continue
-                try:
-                    tree = ast.parse(source)
-                except SyntaxError:
-                    continue
-                lines = source.splitlines()
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.ClassDef) and (
-                        "ticket" in node.name.casefold() or "close" in node.name.casefold()
-                    ):
-                        start = max(1, node.lineno)
-                        end = min(len(lines), getattr(node, "end_lineno", node.lineno))
-                        snippet = "\n".join(f"{i}: {lines[i-1]}" for i in range(start, end+1))
-                        for part_index in range(0, len(snippet), 2400):
-                            self.bot.logger.warning(
-                                "AQAR_TICKET_CLASS %s %s part %s: %s",
-                                source_path.name, node.name, part_index // 2400 + 1,
-                                snippet[part_index:part_index+2400].replace("\n", " | "),
-                            )
-                if source_path.stem == "tickets":
-                    self.bot.logger.warning("AQAR_TICKETS_IMPORTS %s", "\n".join(lines[:35]).replace("\n", " | "))
-                if source_path.stem == "setup":
-                    for i, line in enumerate(lines):
-                        if "TicketPanelView" in line or "open_ticket" in line or "close" in line.casefold():
-                            snippet = "\n".join(f"{j+1}: {lines[j]}" for j in range(max(0,i-4),min(len(lines),i+18)))
-                            self.bot.logger.warning("AQAR_SETUP_TICKET_CONTEXT %s", snippet.replace("\n", " | "))
-            views_path = cogs_dir.parent / "views.py"
-            if views_path.exists():
-                views_source = views_path.read_text(encoding="utf-8")
-                views_tree = ast.parse(views_source)
-                views_lines = views_source.splitlines()
-                for node in ast.walk(views_tree):
-                    if isinstance(node, ast.ClassDef) and (
-                        "ticket" in node.name.casefold() or "close" in node.name.casefold()
-                    ):
-                        start = max(1, node.lineno)
-                        end = min(len(views_lines), getattr(node, "end_lineno", node.lineno))
-                        snippet = "\n".join(f"{i}: {views_lines[i-1]}" for i in range(start, end+1))
-                        for part_index in range(0, len(snippet), 2400):
-                            self.bot.logger.warning(
-                                "AQAR_TICKET_VIEW %s part %s: %s",
-                                node.name, part_index // 2400 + 1,
-                                snippet[part_index:part_index+2400].replace("\n", " | "),
-                            )
-        except Exception:
-            self.bot.logger.exception("AQAR ticket source inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
         self.bot.add_view(RexJoinQuestionsView(self.bot))
+
+    async def cog_unload(self):
+        tasks = tuple(self._pending_ticket_replies.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._pending_ticket_replies.clear()
 
     async def _load_custom_welcome_background(self, channel: discord.TextChannel) -> bytes | None:
         """Load the public owner-selected image marker from the welcome channel topic."""
@@ -1228,6 +1314,12 @@ class GameCommunityCog(commands.Cog):
                     reason="REX تقييد قنوات المجتمع العربي لرتبة اللغة العربية",
                 )
 
+        if config.get("english_channels_enabled", True) is False:
+            config["onboarding_role_ids"] = role_ids
+            config["english_category_id"] = 0
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+            return roles
+
         english_category_name = "🌍・English Community"
         english_category = discord.utils.get(guild.categories, name=english_category_name)
         if english_category is None:
@@ -1280,6 +1372,29 @@ class GameCommunityCog(commands.Cog):
         config.setdefault("join_questions_enabled", True)
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
         return roles
+
+    async def disable_english_spaces(self, guild: discord.Guild) -> int:
+        """Disable and remove only the bot-managed English Community category."""
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        config["english_channels_enabled"] = False
+        category_id = int(config.get("english_category_id", 0) or 0)
+        category = guild.get_channel(category_id) if category_id else None
+        if not isinstance(category, discord.CategoryChannel):
+            category = discord.utils.get(guild.categories, name="🌍・English Community")
+
+        # Save the disabled flag first so a restart never recreates the category
+        # if Discord fails halfway through deleting its children.
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        removed = 0
+        if isinstance(category, discord.CategoryChannel):
+            for child in tuple(category.channels):
+                await child.delete(reason="AQAR تعطيل قسم المجتمع الإنجليزي بطلب الإدارة")
+                removed += 1
+            await category.delete(reason="AQAR حذف قسم المجتمع الإنجليزي بطلب الإدارة")
+            removed += 1
+        config["english_category_id"] = 0
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        return removed
 
     async def complete_join_onboarding(
         self, guild: discord.Guild, member: discord.Member, answers: dict[str, str]
@@ -1641,7 +1756,7 @@ class GameCommunityCog(commands.Cog):
                 "🖼️ **تحديث صور REX:** يحدّث الأيقونة وصورة الحساب والبانر المتحرك من الشعار الموجود.\n"
                 "👋 **تجربة الترحيب:** ينشر نموذجاً متحركاً بصورتك واسمك دون تسجيل.\n"
                 "📝 **إضافة الأسئلة:** فعّل أسئلة الاختيار الجاهزة للغة ونسخة ماينكرافت والجهاز وصناعة المحتوى.\n"
-                "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
+                "لا تُحذف القنوات العادية. زر إزالة الإنجليزية يحذف القسم الإنجليزي المخصص فقط بعد التأكيد."
             ),
             colour=discord.Colour(0x7652D6),
         )
@@ -2159,6 +2274,118 @@ class GameCommunityCog(commands.Cog):
         if config:
             await self._log(member.guild,f"📥 انضم {member.mention} إلى REX.")
 
+    @staticmethod
+    def _is_ticket_staff(member: discord.Member, config: dict | None = None) -> bool:
+        permissions = member.guild_permissions
+        if member.id == member.guild.owner_id or any((
+            permissions.administrator,
+            permissions.manage_guild,
+            permissions.manage_channels,
+            permissions.manage_messages,
+            permissions.moderate_members,
+        )):
+            return True
+        config = config if isinstance(config, dict) else {}
+        configured_ids = {
+            int(config.get(key, 0) or 0)
+            for key in ("owner_role_id", "admin_role_id", "moderator_role_id")
+        }
+        staff_names = {"الدعم الفني", "الإدارة", "مشرف", "المالك", "مدير", "المشرفين"}
+        return any(
+            role.id in configured_ids or role.name in staff_names
+            for role in member.roles
+        )
+
+    async def _handle_ticket_auto_reply(self, message: discord.Message) -> None:
+        channel = message.channel
+        if not isinstance(channel, discord.TextChannel):
+            return
+        topic = str(channel.topic or "")
+        is_ticket = topic.startswith("rex-ticket:") or "aqaar-ticket-owner=" in topic
+        if not is_ticket:
+            return
+
+        pending = self._pending_ticket_replies.pop(channel.id, None)
+        if pending is not None and not pending.done():
+            pending.cancel()
+
+        if message.author.bot:
+            return
+        member = message.author if isinstance(message.author, discord.Member) else None
+        if member is None:
+            return
+
+        config = await self.bot.db.get_setting(message.guild.id, "rex_setup_config", {})
+        if self._is_ticket_staff(member, config):
+            return
+        auto_config = await self.bot.db.get_setting(
+            message.guild.id, "ticket_auto_reply_config", {}
+        )
+        if not isinstance(auto_config, dict):
+            auto_config = {}
+        if auto_config.get("enabled", True) is False:
+            return
+        try:
+            delay = max(10, min(120, int(auto_config.get("delay_seconds", 10))))
+        except (TypeError, ValueError):
+            delay = 10
+        reply_text = str(auto_config.get("reply_text") or (
+            "وصلتنا رسالتك. ما ردّ أحد من فريق الدعم خلال 10 ثوانٍ، "
+            "لكن رسالتك موجودة في التذكرة وسيشاهدها المشرفون عند عودتهم. "
+            "اكتب تفاصيل المشكلة أو أرفق صورة لتسهيل المساعدة."
+        )).strip()[:1700]
+        if not reply_text:
+            reply_text = (
+                "وصلتنا رسالتك. ما ردّ أحد من فريق الدعم خلال 10 ثوانٍ، "
+                "لكن رسالتك موجودة في التذكرة وسيشاهدها المشرفون عند عودتهم."
+            )
+        task = asyncio.create_task(
+            self._reply_if_ticket_staff_stays_silent(message, delay, reply_text)
+        )
+        self._pending_ticket_replies[channel.id] = task
+
+    async def _reply_if_ticket_staff_stays_silent(
+        self, source_message: discord.Message, delay_seconds: int, reply_text: str
+    ) -> None:
+        channel_id = source_message.channel.id
+        try:
+            await asyncio.sleep(delay_seconds)
+            channel = source_message.guild.get_channel(channel_id)
+            if not isinstance(channel, discord.TextChannel):
+                return
+            topic = str(channel.topic or "")
+            if not (topic.startswith("rex-ticket:") or "aqaar-ticket-owner=" in topic):
+                return
+            config = await self.bot.db.get_setting(source_message.guild.id, "rex_setup_config", {})
+            async for candidate in channel.history(
+                after=source_message, limit=100, oldest_first=True
+            ):
+                if candidate.author.bot:
+                    return
+                if isinstance(candidate.author, discord.Member) and self._is_ticket_staff(
+                    candidate.author, config
+                ):
+                    return
+            await source_message.reply(
+                reply_text,
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except asyncio.CancelledError:
+            raise
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            self.bot.logger.warning(
+                "Ticket auto reply could not run in channel %s", channel_id
+            )
+        except Exception:
+            self.bot.logger.exception(
+                "Ticket auto reply failed in channel %s", channel_id
+            )
+        finally:
+            current = self._pending_ticket_replies.get(channel_id)
+            if current is asyncio.current_task():
+                self._pending_ticket_replies.pop(channel_id, None)
+
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
         config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config") or {}
@@ -2169,6 +2396,7 @@ class GameCommunityCog(commands.Cog):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
+        await self._handle_ticket_auto_reply(message)
         text = message.content.strip().casefold()
         if text in {"سوي سيرفر ماينكرافت", "سوي سيرفر ماينكرافت بس", "setup rex"}:
             if not isinstance(message.author, discord.Member) or not message.author.guild_permissions.manage_guild:
