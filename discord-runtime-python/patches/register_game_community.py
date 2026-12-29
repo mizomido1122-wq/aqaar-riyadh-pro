@@ -66,6 +66,15 @@ if "self._aqar_command_sync_filter_installed = True" not in source:
                     for item in remote_commands
                     if isinstance(item, dict) and item.get("name")
                 }
+                if guild is None:
+                    # The AQAR dashboard is the source of truth for global commands.
+                    # Do not let the Python tree overwrite or re-enable catalog entries.
+                    self.logger.info(
+                        "Preserved %s global application commands from the AQAR dashboard",
+                        len(remote_commands),
+                    )
+                    return remote_commands
+
                 global_names = {
                     command.name for command in self.tree.get_commands()
                 }
