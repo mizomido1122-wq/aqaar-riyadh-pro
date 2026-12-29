@@ -11,6 +11,58 @@ from discord.http import Route
 
 DISCORD_EPOCH_MS = 1420070400000
 
+
+OPTION_CHANNEL_HINTS = {
+    "Arabic": ["arabic", "ar-", "arab-", "عربي", "العربية"],
+    "English": ["english", "en-", "eng-", "انجليزي", "الانجليزية"],
+    "الألعاب": ["game", "gaming", "minecraft", "roblox", "لعب", "العاب", "قيمنق"],
+    "الدردشة والمجتمع": ["general", "chat", "community", "عام", "دردشة", "المجتمع"],
+    "الأخبار والإعلانات": ["announcement", "news", "خبر", "اخبار", "إعلان", "اعلان"],
+    "الفعاليات والمسابقات": ["event", "contest", "competition", "فعاليات", "مسابقات"],
+    "الدعم والمساعدة": ["support", "help", "ticket", "دعم", "مساعدة", "تذاكر"],
+    "المحادثات الكتابية": ["general", "chat", "text", "عام", "دردشة", "كتابي"],
+    "المحادثات الصوتية": ["voice", "stage", "صوت", "صوتي"],
+    "المسابقات والتحديات": ["game", "contest", "competition", "مسابقة", "تحدي", "العاب"],
+    "مساعدة الأعضاء": ["help", "support", "community", "مساعدة", "دعم"],
+    "الإعلانات المهمة": ["announcement", "news", "announcements", "إعلان", "اعلان"],
+    "الفعاليات": ["event", "فعاليات"],
+    "السحوبات": ["giveaway", "giveaways", "سحب", "سحوبات"],
+    "التحديثات والاستطلاعات": ["update", "poll", "updates", "استطلاع", "تحديث"],
+}
+
+
+def option_channels(
+    guild: discord.Guild,
+    default_channels: list[discord.TextChannel],
+    title: str,
+) -> list[str]:
+    everyone = guild.default_role
+    hints = OPTION_CHANNEL_HINTS.get(title, [])
+    matches: list[discord.TextChannel] = []
+    for channel in guild.text_channels:
+        permissions = channel.permissions_for(everyone)
+        if not permissions.view_channel:
+            continue
+        category_name = channel.category.name if channel.category else ""
+        haystack = f"{channel.name} {category_name}".casefold()
+        if any(hint.casefold() in haystack for hint in hints):
+            matches.append(channel)
+
+    matches.sort(key=lambda item: (item.position, item.id))
+    if matches:
+        return [str(channel.id) for channel in matches[:2]]
+
+    fallback = next(
+        (
+            channel
+            for channel in default_channels
+            if any(word in channel.name.casefold() for word in ("general", "chat", "عام", "دردشة"))
+        ),
+        default_channels[0],
+    )
+    return [str(fallback.id)]
+
+
 QUESTIONS = [
     {
         "title": "Which language do you speak?",
@@ -72,18 +124,23 @@ def make_snowflake_factory():
     return next_id
 
 
-def build_prompts(next_id) -> list[dict]:
+def build_prompts(
+    next_id,
+    guild: discord.Guild,
+    default_channels: list[discord.TextChannel],
+) -> list[dict]:
     prompts = []
     for question in QUESTIONS:
         options = []
         for title, description, emoji in question["options"]:
+            associated_channels = option_channels(guild, default_channels, title)
             options.append({
                 "id": next_id(),
                 "title": title,
                 "description": description,
                 "emoji_name": emoji,
                 "emoji_animated": False,
-                "channel_ids": [],
+                "channel_ids": associated_channels,
                 "role_ids": [],
             })
         prompts.append({
@@ -201,7 +258,16 @@ class OnboardingCog(commands.Cog):
                 )
                 return
 
-            prompts = build_prompts(make_snowflake_factory())
+            prompts = build_prompts(make_snowflake_factory(), guild, default_channels)
+            if any(
+                not option["channel_ids"] and not option["role_ids"]
+                for prompt in prompts
+                for option in prompt["options"]
+            ):
+                raise RuntimeError(
+                    "Every onboarding option must link at least one channel or role."
+                )
+
             payload = {
                 "prompts": prompts,
                 "default_channel_ids": [str(channel.id) for channel in default_channels],
