@@ -2040,20 +2040,19 @@ class GameCommunityCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config") or {}
-        if not config:
-            return
-        now=time.monotonic()
-        joins=self._join_bursts[member.guild.id]
-        joins.append(now)
-        while joins and now-joins[0]>20:
-            joins.popleft()
-        if len(joins)>=6:
-            await self._log(member.guild,
-                f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام.")
-            joins.clear()
+        if config:
+            now=time.monotonic()
+            joins=self._join_bursts[member.guild.id]
+            joins.append(now)
+            while joins and now-joins[0]>20:
+                joins.popleft()
+            if len(joins)>=6:
+                await self._log(member.guild,
+                    f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام.")
+                joins.clear()
 
-        # New REX members receive four preset choice questions before member access.
-        questions_enabled = bool(config.get("join_questions_enabled", True))
+        # REX questions are enabled for configured REX servers only; ordinary servers get a welcome card.
+        questions_enabled = bool(config.get("join_questions_enabled", bool(config)))
         member_role_id = int(config.get("member_role_id", 0) or 0)
         member_role = member.guild.get_role(member_role_id) if member_role_id else None
         if not questions_enabled and member_role and member_role not in member.roles:
@@ -2073,12 +2072,17 @@ class GameCommunityCog(commands.Cog):
                 avatar=await member.display_avatar.read()
             except discord.HTTPException:
                 self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
+            welcome_title = "🎉 عضو جديد انضم إلى REX!" if config else "🎉 أهلاً بك في السيرفر!"
+            welcome_text = (
+                f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
+                if config else
+                f"يا هلا {member.mention}، نورت سيرفر {member.guild.name}! نتمنى لك وقتًا ممتعًا."
+            )
+            if questions_enabled:
+                welcome_text += "\\n\\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
             card=discord.Embed(
-                title="🎉 عضو جديد انضم إلى REX!",
-                description=(
-                    f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
-                    + ("\\n\\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions." if questions_enabled else "")
-                ),
+                title=welcome_title,
+                description=welcome_text,
                 colour=discord.Colour(0x7652D6)
             )
             card.set_author(name=f"أهلاً بك يا {member.display_name}",icon_url=member.display_avatar.url)
@@ -2098,7 +2102,8 @@ class GameCommunityCog(commands.Cog):
                 self.bot.logger.info("REX animated welcome sent for member %s in guild %s",member.id,member.guild.id)
             except (discord.HTTPException,ValueError):
                 self.bot.logger.exception("Could not send REX welcome card for member %s",member.id)
-        await self._log(member.guild,f"📥 انضم {member.mention} إلى REX.")
+        if config:
+            await self._log(member.guild,f"📥 انضم {member.mention} إلى REX.")
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
