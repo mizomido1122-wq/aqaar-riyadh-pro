@@ -676,6 +676,16 @@ class RexJoinQuestionsView(discord.ui.View):
                 "هذا الزر يعمل داخل سيرفر REX فقط.", ephemeral=True
             )
             return
+        target_id = 0
+        if interaction.message and interaction.message.content:
+            target_match = re.fullmatch(r"<@!?(\\d+)>", interaction.message.content.strip())
+            if target_match:
+                target_id = int(target_match.group(1))
+        if target_id and target_id != interaction.user.id:
+            await interaction.response.send_message(
+                "هذه الأسئلة مخصصة للعضو المشار إليه في رسالة الترحيب فقط.", ephemeral=True
+            )
+            return
         config = await self.bot.db.get_setting(interaction.guild.id, "rex_setup_config") or {}
         questions = config.get("onboarding_questions", [])
         if not isinstance(questions, list):
@@ -1603,6 +1613,7 @@ class GameCommunityCog(commands.Cog):
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
+                    content=member.mention if questions else None,
                     embed=card,
                     file=welcome_file,
                     view=RexJoinQuestionsView(self.bot) if questions else None,
