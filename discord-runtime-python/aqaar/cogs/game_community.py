@@ -671,6 +671,92 @@ class GameCommunityCog(commands.Cog):
         await self.bot.db.set_setting(guild.id, "rex_language", "ar")
         return changed
 
+    async def _ensure_admin_panel(self, guild: discord.Guild, config: dict) -> None:
+        """Create or refresh the private admin-only REX control panel on existing servers."""
+        admin_role = guild.get_role(int(config.get("admin_role_id", 0) or 0))
+        owner_role = guild.get_role(int(config.get("owner_role_id", 0) or 0))
+        bot_member = guild.me
+        if admin_role is None or owner_role is None:
+            self.bot.logger.warning("REX admin panel skipped for guild %s: required roles are missing", guild.id)
+            return
+
+        channel_id = int(config.get("admin_panel_channel_id", 0) or 0)
+        panel_channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(panel_channel, discord.TextChannel):
+            staff_category = discord.utils.get(
+                guild.categories,
+                name=f"🛡️・{AR_CATEGORY_NAMES['05 • STAFF ONLY']}"
+            ) or discord.utils.get(
+                guild.categories,
+                name="🛡️・05 • STAFF ONLY"
+            ) or discord.utils.get(
+                guild.categories,
+                name="05 • STAFF ONLY"
+            )
+            if staff_category is None:
+                self.bot.logger.warning("REX staff category missing in guild %s", guild.id)
+                return
+            overwrites = {
+                guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                owner_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+                admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+            }
+            if bot_member:
+                overwrites[bot_member] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, manage_channels=True, read_message_history=True
+                )
+            panel_channel = discord.utils.get(guild.text_channels, name="🎛️・لوحة الإدارة")
+            if panel_channel is None:
+                panel_channel = await guild.create_text_channel(
+                    "🎛️・لوحة الإدارة",
+                    category=staff_category,
+                    overwrites=overwrites,
+                    reason="REX إنشاء لوحة تحكم خاصة بالإدارة",
+                )
+            else:
+                await panel_channel.edit(
+                    category=staff_category,
+                    overwrites=overwrites,
+                    reason="REX تأمين لوحة تحكم الإدارة",
+                )
+            config["admin_panel_channel_id"] = panel_channel.id
+
+        embed = discord.Embed(
+            title="🎛️ لوحة إدارة REX",
+            description=(
+                "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
+                "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
+                "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
+                "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
+            ),
+            colour=discord.Colour(0x7652D6),
+        )
+        embed.set_footer(text="REX • لوحة تحكم إدارية خاصة")
+        panel_message = None
+        message_id = int(config.get("admin_panel_message_id", 0) or 0)
+        if message_id:
+            try:
+                panel_message = await panel_channel.fetch_message(message_id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                panel_message = None
+        if panel_message is None:
+            try:
+                async for candidate in panel_channel.history(limit=30):
+                    if candidate.author.id == self.bot.user.id and any(
+                        item.title == "🎛️ لوحة إدارة REX" for item in candidate.embeds
+                    ):
+                        panel_message = candidate
+                        break
+            except discord.HTTPException:
+                pass
+        if panel_message:
+            await panel_message.edit(embed=embed, view=RexAdminPanelView(self.bot))
+            config["admin_panel_message_id"] = panel_message.id
+        else:
+            panel_message = await panel_channel.send(embed=embed, view=RexAdminPanelView(self.bot))
+            config["admin_panel_message_id"] = panel_message.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+
     async def _ensure_role(self, guild: discord.Guild, key: str, colour: int, permissions=None):
         name = ROLE_NAMES[key]
         role = discord.utils.get(guild.roles, name=name)
@@ -1031,6 +1117,10 @@ class GameCommunityCog(commands.Cog):
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
             if config:
                 self.bot.add_view(MinecraftRegistrationView(self.bot, guild.id))
+                try:
+                    await self._ensure_admin_panel(guild, config)
+                except (discord.Forbidden, discord.HTTPException):
+                    self.bot.logger.exception("Could not ensure the private REX admin panel in guild %s", guild.id)
                 self._restored.add(guild.id)
 
     @commands.Cog.listener()
