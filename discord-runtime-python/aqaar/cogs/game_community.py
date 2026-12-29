@@ -1003,28 +1003,28 @@ class GameCommunityCog(commands.Cog):
         }
         role_ids = dict(config.get("onboarding_role_ids", {}))
         roles = {}
-        # Migrate the former auto-member role into Arabic so current members keep their access.
-        if not role_ids.get("language_ar"):
-            legacy_id = int(config.get("member_role_id", 0) or 0)
-            legacy_role = guild.get_role(legacy_id) if legacy_id else None
-            legacy_names = {ROLE_NAMES["member"], *OLD_ROLE_NAMES.get("member", [])}
-            if legacy_role and legacy_role.name in legacy_names:
-                await legacy_role.edit(
-                    name=ROLE_NAMES["language_ar"],
-                    colour=discord.Colour(role_colours["language_ar"]),
-                    reason="REX ترحيل رتبة الأعضاء الحالية إلى رتبة اللغة العربية",
+
+        # Keep old members' current access through a legacy role until they pick a language.
+        if "legacy_member_role_id" not in config:
+            old_member_id = int(config.get("member_role_id", 0) or 0)
+            old_member_role = guild.get_role(old_member_id) if old_member_id else None
+            old_member_names = {ROLE_NAMES["member"], *OLD_ROLE_NAMES.get("member", [])}
+            if old_member_role and old_member_role.name in old_member_names:
+                await old_member_role.edit(
+                    name="👤・عضو-قديم",
+                    reason="REX ترحيل رتبة العضو القديمة دون سحب صلاحيات الأعضاء",
                 )
-                role_ids["language_ar"] = legacy_role.id
-                roles["language_ar"] = legacy_role
-                new_member_role = discord.utils.get(guild.roles, name=ROLE_NAMES["member"])
-                if new_member_role is None:
-                    new_member_role = await guild.create_role(
-                        name=ROLE_NAMES["member"],
-                        colour=discord.Colour(0x7B65D8),
-                        permissions=discord.Permissions.none(),
-                        reason="REX إنشاء رتبة عضو عامة بعد ترحيل أسئلة اللغة",
-                    )
+                legacy_role = old_member_role
+                new_member_role = await guild.create_role(
+                    name=ROLE_NAMES["member"],
+                    colour=discord.Colour(0x7B65D8),
+                    permissions=discord.Permissions.none(),
+                    reason="REX إنشاء رتبة عضوية جديدة بعد تفعيل أسئلة اللغة",
+                )
+                config["legacy_member_role_id"] = legacy_role.id
                 config["member_role_id"] = new_member_role.id
+            else:
+                config["legacy_member_role_id"] = 0
 
         for key, colour in role_colours.items():
             role = guild.get_role(int(role_ids.get(key, 0) or 0)) if role_ids.get(key) else None
@@ -1059,6 +1059,12 @@ class GameCommunityCog(commands.Cog):
                 connect=True, speak=True
             ),
         }
+        legacy_member_role = guild.get_role(int(config.get("legacy_member_role_id", 0) or 0))
+        if legacy_member_role:
+            arabic_overwrites[legacy_member_role] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True,
+                connect=True, speak=True
+            )
         for overwrites in (arabic_overwrites, english_overwrites):
             for staff_role in (owner_role, admin_role, moderator_role):
                 if staff_role:
@@ -1181,6 +1187,9 @@ class GameCommunityCog(commands.Cog):
                 elif role in member.roles:
                     remove_roles.append(role)
 
+        legacy_member_role = guild.get_role(int(config.get("legacy_member_role_id", 0) or 0))
+        if legacy_member_role and legacy_member_role in member.roles:
+            remove_roles.append(legacy_member_role)
         member_role_id = int(config.get("member_role_id", 0) or 0)
         member_role = guild.get_role(member_role_id) if member_role_id else None
         if member_role and member_role not in member.roles:
@@ -1760,6 +1769,7 @@ class GameCommunityCog(commands.Cog):
             "admin_panel_channel_id": channel_map["admin-panel"].id,
             "onboarding_role_ids": {key: role.id for key, role in onboarding_roles.items()},
             "join_questions_enabled": True,
+            "legacy_member_role_id": 0,
             "community_category_id": categories["community"].id,
             "pvp_category_id": categories["pvp"].id,
         }
