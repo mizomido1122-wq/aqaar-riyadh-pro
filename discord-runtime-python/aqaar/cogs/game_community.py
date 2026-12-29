@@ -453,29 +453,73 @@ class TicketCloseView(discord.ui.View):
     async def close_ticket(self,interaction:discord.Interaction,button:discord.ui.Button):
         channel=interaction.channel
         if not isinstance(channel,discord.TextChannel) or not channel.topic or not channel.topic.startswith("rex-ticket:"):
-            await interaction.response.send_message("هذه ليست تذكرة REX.",ephemeral=True)
+            await interaction.response.send_message("هذه ليست تذكرة مفتوحة من نظام REX.",ephemeral=True)
             return
         config=await self.bot.db.get_setting(interaction.guild_id,"rex_setup_config") or {}
         staff_ids=[config.get("owner_role_id"),config.get("admin_role_id"),config.get("moderator_role_id")]
         member=interaction.user if isinstance(interaction.user,discord.Member) else None
-        is_staff=bool(member and (member.guild_permissions.manage_guild or member.guild_permissions.administrator or
-            any(role and any(r.id==int(role) for r in member.roles) for role in staff_ids if role)))
+        is_staff=bool(member and (
+            member.guild_permissions.manage_guild or member.guild_permissions.administrator or
+            any(role and any(r.id==int(role) for r in member.roles) for role in staff_ids if role)
+        ))
         try:
             owner_id=int(channel.topic.split(":")[1])
         except (ValueError,IndexError):
             owner_id=0
+        if not owner_id:
+            await interaction.response.send_message("بيانات صاحب التذكرة غير صالحة.",ephemeral=True)
+            return
         if interaction.user.id!=owner_id and not is_staff:
             await interaction.response.send_message("إغلاق التذكرة لصاحبها أو الإدارة فقط.",ephemeral=True)
             return
-        owner=interaction.guild.get_member(owner_id)
-        overwrites=dict(channel.overwrites)
-        if owner:
-            overwrites[owner]=discord.PermissionOverwrite(view_channel=False,send_messages=False)
-        await channel.edit(name=f"🗄️・closed-{channel.name}"[:95],
-                           topic=f"rex-closed-ticket:{owner_id}",
-                           overwrites=overwrites, reason=f"REX ticket closed by {interaction.user}")
-        await interaction.response.send_message("تم إغلاق التذكرة وأرشفتها دون حذف المحادثة.",ephemeral=True)
-        await channel.send(f"🗄️ تم إغلاق التذكرة بواسطة {interaction.user.mention}.")
+
+        # Acknowledge first so Discord does not expire the interaction during channel edits.
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            owner=interaction.guild.get_member(owner_id)
+            if owner is None:
+                try:
+                    owner=await interaction.guild.fetch_member(owner_id)
+                except (discord.NotFound,discord.Forbidden,discord.HTTPException):
+                    owner=None
+            overwrites=dict(channel.overwrites)
+            if owner:
+                overwrites[owner]=discord.PermissionOverwrite(
+                    view_channel=False,send_messages=False,read_message_history=False
+                )
+            base_name=channel.name
+            if base_name.startswith("🗄️・مغلقة-"):
+                base_name=base_name[len("🗄️・مغلقة-"):]
+            elif base_name.startswith("closed-"):
+                base_name=base_name[len("closed-"):]
+            await channel.edit(
+                name=f"🗄️・مغلقة-{base_name}"[:100],
+                topic=f"rex-closed-ticket:{owner_id}",
+                overwrites=overwrites,
+                reason=f"REX ticket closed by {interaction.user}"
+            )
+            try:
+                await channel.send(f"🔒 أُغلقت التذكرة بواسطة {interaction.user.mention}. تم حفظ المحادثة.")
+            except discord.HTTPException:
+                self.bot.logger.warning("Ticket %s closed, but the closure notice could not be posted",channel.id)
+            await interaction.followup.send(
+                "✅ تم إغلاق التذكرة فعلياً وإخفاؤها عن صاحبها. بقيت المحادثة محفوظة للإدارة.",
+                ephemeral=True
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "تعذر إغلاق التذكرة: يحتاج البوت صلاحية إدارة القنوات وتعديل أذونات القناة.",
+                ephemeral=True
+            )
+        except discord.HTTPException as exc:
+            self.bot.logger.exception("REX ticket close failed for channel %s",channel.id)
+            await interaction.followup.send(
+                f"تعذر إغلاق التذكرة من Discord: {str(exc)[:300]}",
+                ephemeral=True
+            )
+        except Exception:
+            self.bot.logger.exception("Unexpected REX ticket close failure for channel %s",channel.id)
+            await interaction.followup.send("حدث خطأ غير متوقع أثناء إغلاق التذكرة.",ephemeral=True)
 
 
 class RexAdminPanelView(discord.ui.View):
@@ -549,9 +593,10 @@ class RexAdminPanelView(discord.ui.View):
             interaction.guild, force=True, update_bot_avatar=True
         )
         await interaction.followup.send(
-            "✅ اكتمل تحديث صور REX.\n"
-            f"صورة السيرفر: {'تم تحديثها' if result['server_icon'] else 'لم تتغير'}\n"
-            f"صورة حساب البوت: {'تم تحديثها' if result['bot_avatar'] else 'تعذر تحديثها أو لم تتغير'}",
+            "✅ انتهى تحديث الهوية باستخدام التصميم الموجود.\n"
+            f"أيقونة السيرفر: {'تم تحديثها' if result['server_icon'] else 'لم تتغير أو رفض Discord التعديل'}\n"
+            f"صورة حساب البوت: {'تم تحديثها' if result['bot_avatar'] else 'تعذر تحديثها'}\n"
+            f"أيقونة تطبيق Discord: {'تم تحديثها' if result['application_icon'] else 'تعذر تحديثها'}",
             ephemeral=True,
         )
 
@@ -580,6 +625,57 @@ class RexAdminPanelView(discord.ui.View):
             "**حالة إعدادات REX**\n" + "\n".join(lines),
             ephemeral=True,
         )
+
+    @discord.ui.button(
+        label="تجربة الترحيب",
+        style=discord.ButtonStyle.success,
+        emoji="👋",
+        custom_id="rex:admin:test_welcome",
+        row=1,
+    )
+    async def test_welcome(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.",ephemeral=True
+            )
+            return
+        config=await self.bot.db.get_setting(interaction.guild_id,"rex_setup_config") or {}
+        channel=interaction.guild.get_channel(int(config.get("welcome_channel_id",0) or 0))
+        if not isinstance(channel,discord.TextChannel):
+            await interaction.response.send_message(
+                "لم يتم تحديد قناة ترحيب صالحة. أعد إعداد REX أولاً.",ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            member=interaction.user
+            avatar=await member.display_avatar.read()
+            image=make_welcome_art(member,avatar)
+            embed=discord.Embed(
+                title="🎉 معاينة الترحيب",
+                description="هذه تجربة فقط. عند دخول عضو جديد ستظهر صورته واسمه تلقائياً، دون بدء تسجيل أو طلب إجابات.",
+                colour=discord.Colour(0x7652D6),
+            )
+            embed.set_author(name=f"أهلاً بك يا {member.display_name}",icon_url=member.display_avatar.url)
+            embed.set_image(url="attachment://rex-welcome-test.gif")
+            await channel.send(
+                embed=embed,
+                file=discord.File(io.BytesIO(image),filename="rex-welcome-test.gif"),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            await interaction.followup.send(
+                f"✅ تم نشر تجربة الترحيب في {channel.mention} باستخدام صورتك واسمك.",
+                ephemeral=True,
+            )
+        except (discord.Forbidden,discord.HTTPException):
+            self.bot.logger.exception("REX welcome test could not be posted in guild %s",interaction.guild_id)
+            await interaction.followup.send(
+                "تعذر إرسال تجربة الترحيب. تأكد أن البوت يستطيع إرسال الرسائل والملفات في قناة الترحيب.",
+                ephemeral=True,
+            )
+        except Exception:
+            self.bot.logger.exception("Unexpected REX welcome test failure in guild %s",interaction.guild_id)
+            await interaction.followup.send("حدث خطأ أثناء تجهيز تجربة الترحيب.",ephemeral=True)
 
 
 class GameCommunityCog(commands.Cog):
@@ -677,17 +773,21 @@ class GameCommunityCog(commands.Cog):
     async def refresh_rex_branding(
         self, guild: discord.Guild, force: bool = False, update_bot_avatar: bool = False
     ) -> dict[str, bool]:
+        # Reuse the existing REX artwork already built into this bot. No image generator is called.
         icon_data=make_rex_art((1024,1024))
         signature=hashlib.sha256(icon_data).hexdigest()
-        result={"server_icon":False,"bot_avatar":False}
+        result={"server_icon":False,"bot_avatar":False,"application_icon":False}
         stored=await self.bot.db.get_setting(guild.id,"rex_server_icon_signature")
         if force or stored!=signature:
-            await guild.edit(
-                icon=icon_data,
-                reason="REX تحديث شعار سيرفر ماينكرافت"
-            )
-            await self.bot.db.set_setting(guild.id,"rex_server_icon_signature",signature)
-            result["server_icon"]=True
+            try:
+                await guild.edit(
+                    icon=icon_data,
+                    reason="REX تحديث شعار سيرفر ماينكرافت من التصميم الموجود"
+                )
+                await self.bot.db.set_setting(guild.id,"rex_server_icon_signature",signature)
+                result["server_icon"]=True
+            except (discord.Forbidden,discord.HTTPException,ValueError):
+                self.bot.logger.exception("Could not update the REX server icon in guild %s",guild.id)
 
         if update_bot_avatar and self.bot.user is not None and (force or not self._bot_avatar_updated):
             stored_bot=await self.bot.db.get_setting(guild.id,"rex_bot_avatar_signature")
@@ -695,12 +795,22 @@ class GameCommunityCog(commands.Cog):
                 try:
                     await self.bot.user.edit(avatar=icon_data)
                     await self.bot.db.set_setting(guild.id,"rex_bot_avatar_signature",signature)
-                    self._bot_avatar_updated=True
                     result["bot_avatar"]=True
                 except (discord.Forbidden,discord.HTTPException,ValueError):
                     self.bot.logger.exception("Could not update the global REX bot avatar")
+
+                try:
+                    application=self.bot.application
+                    if application is None:
+                        application=await self.bot.application_info()
+                    await application.edit(icon=icon_data,reason="REX application icon branding")
+                    result["application_icon"]=True
+                except (discord.Forbidden,discord.HTTPException,ValueError,AttributeError):
+                    self.bot.logger.exception("Could not update the REX Discord application icon")
             else:
-                self._bot_avatar_updated=True
+                result["bot_avatar"]=True
+                result["application_icon"]=True
+            self._bot_avatar_updated=result["bot_avatar"] and result["application_icon"]
         return result
 
     async def _ensure_welcome_panel(self, guild: discord.Guild, config: dict) -> None:
@@ -802,7 +912,8 @@ class GameCommunityCog(commands.Cog):
                 "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
-                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت.\n"
+                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت من التصميم الموجود.\n"
+                "👋 **تجربة الترحيب:** ينشر نموذجاً متحركاً بصورتك واسمك دون تسجيل.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6),
