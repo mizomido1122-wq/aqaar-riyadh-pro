@@ -799,7 +799,7 @@ class GameCommunityCog(commands.Cog):
             await self.bot.db.set_setting(guild.id,"rex_server_icon_signature",signature)
             result["server_icon"]=True
 
-        if update_bot_avatar and self.bot.user is not None:
+        if update_bot_avatar and self.bot.user is not None and (force or not self._bot_avatar_updated):
             stored_bot=await self.bot.db.get_setting(guild.id,"rex_bot_avatar_signature")
             if force or stored_bot!=signature:
                 try:
@@ -812,6 +812,49 @@ class GameCommunityCog(commands.Cog):
             else:
                 self._bot_avatar_updated=True
         return result
+
+    async def _ensure_welcome_panel(self, guild: discord.Guild, config: dict) -> None:
+        """Migrate or create the persistent Arabic welcome panel without buttons."""
+        channel=guild.get_channel(int(config.get("welcome_channel_id",0) or 0))
+        if not isinstance(channel,discord.TextChannel):
+            return
+        embed=discord.Embed(
+            title="🎉 أهلاً بك في REX",
+            description="سيرفر ماينكرافت للبقاء والقتال والحروب والتحالفات.\nنورت السيرفر، ونتمنى لك تجربة ممتعة!",
+            colour=discord.Colour(0x7652D6),
+        )
+        embed.set_image(url="attachment://rex-banner.gif")
+        message=None
+        message_id=int(config.get("welcome_panel_message_id",0) or 0)
+        if message_id:
+            try:
+                message=await channel.fetch_message(message_id)
+            except (discord.NotFound,discord.Forbidden,discord.HTTPException):
+                message=None
+        if message is None:
+            try:
+                async for candidate in channel.history(limit=60):
+                    if candidate.author.id==self.bot.user.id and any(
+                        item.title and ("WELCOME TO REX" in item.title or "أهلاً بك في REX" in item.title)
+                        for item in candidate.embeds
+                    ):
+                        message=candidate
+                        break
+            except discord.HTTPException:
+                self.bot.logger.warning("Could not scan the existing REX welcome channel")
+        banner=discord.File(
+            io.BytesIO(make_rex_gif((900,390),footer="REX • MINECRAFT • PvP")),
+            filename="rex-banner.gif"
+        )
+        if message:
+            await message.edit(embed=embed,attachments=[banner],view=None)
+        else:
+            message=await channel.send(
+                embed=embed,file=banner,
+                allowed_mentions=discord.AllowedMentions.none()
+            )
+        config["welcome_panel_message_id"]=message.id
+        await self.bot.db.set_setting(guild.id,"rex_setup_config",config)
 
     async def _ensure_admin_panel(self, guild: discord.Guild, config: dict) -> None:
         """Create or refresh the private admin-only REX control panel on existing servers."""
@@ -869,6 +912,7 @@ class GameCommunityCog(commands.Cog):
                 "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
+                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6),
@@ -1136,6 +1180,7 @@ class GameCommunityCog(commands.Cog):
                 "هذه اللوحة مخصصة لمالك السيرفر والإدارة فقط.\n"
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
+                "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة حساب البوت.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6)
@@ -1287,6 +1332,10 @@ class GameCommunityCog(commands.Cog):
                     await self.refresh_rex_branding(guild,update_bot_avatar=True)
                 except (discord.Forbidden,discord.HTTPException):
                     self.bot.logger.exception("Could not refresh REX branding in guild %s",guild.id)
+                try:
+                    await self._ensure_welcome_panel(guild,config)
+                except (discord.Forbidden,discord.HTTPException):
+                    self.bot.logger.exception("Could not ensure the REX welcome panel in guild %s",guild.id)
                 try:
                     await self._ensure_admin_panel(guild, config)
                 except (discord.Forbidden, discord.HTTPException):
