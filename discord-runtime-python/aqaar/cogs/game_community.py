@@ -1158,14 +1158,14 @@ class GameCommunityCog(commands.Cog):
                 if not path.exists():
                     continue
                 source_lines = path.read_text(encoding="utf-8").splitlines()
-                tree = ast.parse("\\n".join(source_lines))
+                tree = ast.parse("\n".join(source_lines))
                 for node in ast.walk(tree):
                     name = getattr(node, "name", "")
                     if name not in wanted:
                         continue
                     start = max(1, getattr(node, "lineno", 1))
                     end = min(len(source_lines), getattr(node, "end_lineno", start))
-                    section = "\\n".join(
+                    section = "\n".join(
                         f"{line_no}: {source_lines[line_no-1]}"
                         for line_no in range(start, end+1)
                     )
@@ -1173,7 +1173,7 @@ class GameCommunityCog(commands.Cog):
                         self.bot.logger.warning(
                             "AQAR_SETUP_LINES %s:%s %s",
                             path.name, name,
-                            section[offset:offset+1300].replace("\\n", " | "),
+                            section[offset:offset+1300].replace("\n", " | "),
                         )
         except Exception:
             self.bot.logger.exception("AQAR setup line inspection failed")
