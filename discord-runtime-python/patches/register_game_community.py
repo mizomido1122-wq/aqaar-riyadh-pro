@@ -15,12 +15,13 @@ if "self._guild_command_sync_complete" not in source:
         raise RuntimeError("Could not find bot initialization marker")
     source = source.replace(marker, marker + '        self._guild_command_sync_complete: set[int] = set()\n', 1)
 
-old = """    async def on_ready(self) -> None:
+if "self._guild_command_sync_complete" not in source:
+    old = """    async def on_ready(self) -> None:
         self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))
         for guild in self.guilds:
             await self._restore_self_role_view(guild)
 """
-new = """    async def on_ready(self) -> None:
+    new = """    async def on_ready(self) -> None:
         self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))
         for guild in self.guilds:
             if guild.id not in self._guild_command_sync_complete:
@@ -33,9 +34,9 @@ new = """    async def on_ready(self) -> None:
                     self.logger.exception("Could not sync commands to guild %s", guild.id)
             await self._restore_self_role_view(guild)
 """
-if new not in source:
     if old not in source:
         raise RuntimeError("Could not find on_ready handler")
     source = source.replace(old, new, 1)
+
 bot_file.write_text(source, encoding="utf-8")
-print("Registered game community extension and per-guild command sync.")
+print("Registered game community extension.")
