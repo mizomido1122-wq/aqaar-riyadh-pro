@@ -667,22 +667,30 @@ class RexJoinQuestionSelect(discord.ui.Select):
             )
             language = self.state.language
             answers_text = [
-                ("اللغة" if language == "ar" else "Language",
-                 "العربية" if self.state.answers["language"] == "ar" else "English"
-                 if language == "en" else
-                 ("Arabic" if self.state.answers["language"] == "ar" else "English")),
-                ("نسخة اللعبة" if language == "ar" else "Edition",
-                 "بدروك" if self.state.answers["edition"] == "bedrock" and language == "ar" else
-                 "جافا" if self.state.answers["edition"] == "java" and language == "ar" else
-                 "Bedrock" if self.state.answers["edition"] == "bedrock" else "Java"),
-                ("الجهاز" if language == "ar" else "Device",
-                 {"mobile": "جوال", "pc": "كمبيوتر", "console": "كونسول"}[self.state.answers["device"]]
-                 if language == "ar" else
-                 {"mobile": "Phone", "pc": "PC", "console": "Console"}[self.state.answers["device"]]),
-                ("صناعة المحتوى" if language == "ar" else "Content creator",
-                 "نعم" if self.state.answers["creator"] == "yes" and language == "ar" else
-                 "لا" if language == "ar" else
-                 "Yes" if self.state.answers["creator"] == "yes" else "No"),
+                (
+                    "اللغة" if language == "ar" else "Language",
+                    ({"ar": "العربية", "en": "الإنجليزية"}.get(self.state.answers["language"], "—"))
+                    if language == "ar" else
+                    ({"ar": "Arabic", "en": "English"}.get(self.state.answers["language"], "—")),
+                ),
+                (
+                    "نسخة اللعبة" if language == "ar" else "Edition",
+                    ({"bedrock": "بدروك", "java": "جافا"}.get(self.state.answers["edition"], "—"))
+                    if language == "ar" else
+                    ({"bedrock": "Bedrock", "java": "Java"}.get(self.state.answers["edition"], "—")),
+                ),
+                (
+                    "الجهاز" if language == "ar" else "Device",
+                    ({"mobile": "جوال", "pc": "كمبيوتر", "console": "كونسول"}.get(self.state.answers["device"], "—"))
+                    if language == "ar" else
+                    ({"mobile": "Phone", "pc": "PC", "console": "Console"}.get(self.state.answers["device"], "—")),
+                ),
+                (
+                    "صناعة المحتوى" if language == "ar" else "Content creator",
+                    ({"yes": "نعم", "no": "لا"}.get(self.state.answers["creator"], "—"))
+                    if language == "ar" else
+                    ({"yes": "Yes", "no": "No"}.get(self.state.answers["creator"], "—")),
+                ),
             ]
             summary = "\n".join(f"**{label}:** {value}" for label, value in answers_text)
             if role_granted:
