@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import io
+import re
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+PALETTES = {
+    "purple": (106, 75, 190),
+    "emerald": (42, 140, 96),
+    "blue": (43, 112, 190),
+    "red": (190, 57, 66),
+    "gold": (181, 135, 42),
+}
+
+GAME_CHANNELS = {
+    "minecraft": {
+        "category": "⛏️ MINECRAFT",
+        "channels": ["minecraft-chat", "minecraft-news", "minecraft-builds", "find-players", "minecraft-help", "minecraft-voice"],
+    },
+    "roblox": {
+        "category": "🎮 ROBLOX",
+        "channels": ["roblox-chat", "roblox-news", "roblox-games", "roblox-creators", "roblox-help", "roblox-voice"],
+    },
+}
+
+
+def make_server_art(name: str, palette: str, size=(1024, 1024), reference: bytes | None = None) -> bytes:
+    color = PALETTES.get(palette, PALETTES["purple"])
+    w, h = size
+    if reference:
+        try:
+            with Image.open(io.BytesIO(reference)) as source:
+                image = ImageOps.fit(source.convert("RGB"), size)
+                overlay = Image.new("RGB", size, (9, 11, 20))
+                image = Image.blend(image, overlay, 0.62)
+        except Exception:
+            image = Image.new("RGB", size, (16, 17, 28))
+    else:
+        image = Image.new("RGB", size, (16, 17, 28))
+    draw = ImageDraw.Draw(image)
+    for radius in range(max(w, h), 0, -18):
+        alpha = max(0, 1 - radius / max(w, h))
+        shade = tuple(int(18 + c * alpha * .55) for c in color)
+        draw.ellipse((w*.5-radius, h*.5-radius, w*.5+radius, h*.5+radius), outline=shade, width=10)
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", max(34, min(w, h)//11))
+    except OSError:
+        font = ImageFont.load_default()
+    text = name[:24]
+    box = draw.textbbox((0, 0), text, font=font)
+    draw.rounded_rectangle((w*.08, h*.38, w*.92, h*.62), radius=40, fill=(8, 10, 18), outline=color, width=8)
+    draw.text(((w-(box[2]-box[0]))/2, (h-(box[3]-box[1]))/2), text, font=font, fill=(255,255,255), stroke_width=1, stroke_fill=color)
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+class GameJoinModal(discord.ui.Modal):
+    def __init__(self, game: str, role_id: int):
+        super().__init__(title="Minecraft Registration" if game == "minecraft" else "Roblox Registration")
+        self.game, self.role_id = game, role_id
+        self.player_name = discord.ui.TextInput(label="اسمك داخل اللعبة / Username", max_length=32, required=True)
+        self.experience = discord.ui.TextInput(label="خبرتك أو لعبتك المفضلة", max_length=100, required=False)
+        self.add_item(self.player_name)
+        self.add_item(self.experience)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("هذا النموذج يعمل داخل السيرفر فقط.", ephemeral=True)
+            return
+        role = guild.get_role(self.role_id)
+        if role is None:
+            await interaction.response.send_message("رتبة اللعبة غير موجودة. اطلب من الإدارة إعادة إعداد اللوحة.", ephemeral=True)
+            return
+        try:
+            await interaction.user.add_roles(role, reason="Game community self-registration")
+            await interaction.response.send_message(
+                f"تم تسجيلك في قسم **{self.game.title()}** وإضافة رتبتك. اسمك داخل اللعبة: **{self.player_name.value}**. ستظهر لك قنوات لعبتك الآن.",
+                ephemeral=True,
+            )
+        except discord.Forbidden:
+            await interaction.response.send_message("لا أستطيع إضافة الرتبة. ارفع رتبة البوت فوق رتب الألعاب.", ephemeral=True)
+
+
+class GameJoinView(discord.ui.View):
+    def __init__(self, minecraft_role: int, roblox_role: int):
+        super().__init__(timeout=None)
+        self.minecraft_role, self.roblox_role = minecraft_role, roblox_role
+
+    @discord.ui.button(label="Minecraft", emoji="⛏️", style=discord.ButtonStyle.success, custom_id="aqaar:join:minecraft")
+    async def minecraft(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(GameJoinModal("minecraft", self.minecraft_role))
+
+    @discord.ui.button(label="Roblox", emoji="🎮", style=discord.ButtonStyle.primary, custom_id="aqaar:join:roblox")
+    async def roblox(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(GameJoinModal("roblox", self.roblox_role))
+
+
+class SetupConfirmView(discord.ui.View):
+    def __init__(self, cog, owner_id: int, name: str, palette: str, channel: discord.TextChannel, reference: bytes | None):
+        super().__init__(timeout=120)
+        self.cog, self.owner_id, self.name, self.palette, self.channel, self.reference = cog, owner_id, name, palette, channel, reference
+        self.completed = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("هذا الطلب خاص بالمدير الذي أنشأه.", ephemeral=True)
+            return False
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.manage_guild:
+            await interaction.response.send_message("هذا الإجراء للإدارة فقط.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="تأكيد إنشاء مجتمع اللعبتين", style=discord.ButtonStyle.success, emoji="🚀")
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.completed:
+            await interaction.response.send_message("تم تنفيذ هذا الطلب مسبقاً.", ephemeral=True)
+            return
+        self.completed = True
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(content="جارٍ إنشاء الرتب والقنوات وتطبيق التصميم...", view=self)
+        guild = interaction.guild
+        try:
+            bot_member = guild.me if guild else None
+            if guild is None or bot_member is None or not bot_member.guild_permissions.manage_roles or not bot_member.guild_permissions.manage_channels:
+                raise PermissionError("البوت يحتاج Manage Roles وManage Channels.")
+            admin_role = discord.utils.get(guild.roles, name="Game Admin") or await guild.create_role(name="Game Admin", colour=discord.Colour(0xA78BFA), hoist=True, reason="Aqaar game community")
+            roles = {}
+            for game, title, color in (("minecraft", "Minecraft", 0x55A630), ("roblox", "Roblox", 0xE67E22)):
+                role = discord.utils.get(guild.roles, name=title) or await guild.create_role(name=title, colour=discord.Colour(color), reason="Aqaar game community")
+                roles[game] = role
+            everyone = guild.default_role
+            admin_overwrite = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+            for game, spec in GAME_CHANNELS.items():
+                role = roles[game]
+                category = discord.utils.get(guild.categories, name=spec["category"])
+                overwrites = {
+                    everyone: discord.PermissionOverwrite(view_channel=False),
+                    role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
+                    admin_role: admin_overwrite,
+                    bot_member: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True, connect=True, speak=True),
+                }
+                if category is None:
+                    category = await guild.create_category(spec["category"], overwrites=overwrites, reason="Aqaar game community")
+                else:
+                    await category.edit(overwrites=overwrites, reason="Aqaar game community permissions")
+                for channel_name in spec["channels"]:
+                    if channel_name.endswith("-voice"):
+                        existing = discord.utils.get(guild.voice_channels, name=channel_name)
+                        if existing is None:
+                            await guild.create_voice_channel(channel_name, category=category, reason="Aqaar game community")
+                        elif existing.category_id != category.id:
+                            await existing.edit(category=category, sync_permissions=True)
+                    else:
+                        existing = discord.utils.get(guild.text_channels, name=channel_name)
+                        if existing is None:
+                            await guild.create_text_channel(channel_name, category=category, topic=f"{game.title()} community", reason="Aqaar game community")
+                        elif existing.category_id != category.id:
+                            await existing.edit(category=category, sync_permissions=True)
+            if guild.name != self.name:
+                await guild.edit(name=self.name, reason="Aqaar AI game server setup")
+            icon_bytes = make_server_art(self.name, self.palette, reference=self.reference)
+            await guild.edit(icon=icon_bytes, reason="Aqaar server branding")
+            panel = discord.Embed(title=f"🎮 مرحباً بك في {self.name}", description="اختر لعبتك لإكمال التسجيل وفتح قنواتها. قسم الإدارة يرى القسمين.", colour=discord.Colour(PALETTES[self.palette]))
+            panel.set_image(url="attachment://game-community.png")
+            art = discord.File(make_server_art(self.name, self.palette, (1200, 420), self.reference), filename="game-community.png")
+            panel_message = await self.channel.send(embed=panel, file=art, view=GameJoinView(roles["minecraft"].id, roles["roblox"].id))
+            await self.cog.bot.db.set_setting(guild.id, "game_join_panel", {"message_id": panel_message.id, "channel_id": self.channel.id, "minecraft_role_id": roles["minecraft"].id, "roblox_role_id": roles["roblox"].id})
+            await interaction.edit_original_response(content=f"اكتمل إعداد **{self.name}**. تم إنشاء رتب اللعبتين وقنواتهما ولوحة اختيار اللعبة.", view=self)
+        except Exception as exc:
+            self.cog.bot.logger.exception("Game community setup failed")
+            await interaction.edit_original_response(content=f"تعذر إكمال الإعداد: {str(exc)[:450]}", view=self)
+
+    @discord.ui.button(label="إلغاء", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.completed = True
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(content="تم الإلغاء دون تغيير السيرفر.", view=self)
+
+
+class GameCommunityCog(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        self._restored_guilds: set[int] = set()
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        for guild in self.bot.guilds:
+            if guild.id in self._restored_guilds:
+                continue
+            config = await self.bot.db.get_setting(guild.id, "game_join_panel")
+            if config:
+                try:
+                    self.bot.add_view(GameJoinView(int(config["minecraft_role_id"]), int(config["roblox_role_id"])), message_id=int(config["message_id"]))
+                except (KeyError, TypeError, ValueError):
+                    self.bot.logger.exception("Could not restore game join panel for guild %s", guild.id)
+            self._restored_guilds.add(guild.id)
+
+    @app_commands.command(name="game_setup_panel", description="إنشاء مجتمع Minecraft وRoblox معاً")
+    @app_commands.guild_only()
+    @app_commands.checks.has_permissions(manage_guild=True, manage_channels=True, manage_roles=True)
+    @app_commands.describe(server_name="اسم السيرفر الجديد", channel="القناة التي ستظهر فيها لوحة اختيار اللعبة", palette="لون التصميم", reference_image="صورة مرجعية اختيارية للتصميم")
+    @app_commands.choices(palette=[app_commands.Choice(name="بنفسجي", value="purple"), app_commands.Choice(name="زمردي", value="emerald"), app_commands.Choice(name="أزرق", value="blue"), app_commands.Choice(name="أحمر", value="red"), app_commands.Choice(name="ذهبي", value="gold")])
+    async def game_setup_panel(self, interaction: discord.Interaction, server_name: str, channel: discord.TextChannel, palette: app_commands.Choice[str] = None, reference_image: discord.Attachment = None):
+        if not re.fullmatch(r"[\w\-\sء-ي]{2,80}", server_name, flags=re.UNICODE):
+            await interaction.response.send_message("اسم السيرفر غير صالح. استخدم من 2 إلى 80 حرفاً.", ephemeral=True)
+            return
+        if interaction.guild is None:
+            await interaction.response.send_message("هذا الأمر داخل السيرفر فقط.", ephemeral=True)
+            return
+        reference = None
+        if reference_image:
+            if reference_image.content_type not in {"image/png", "image/jpeg", "image/webp"} or reference_image.size > 8_000_000:
+                await interaction.response.send_message("ارفع صورة PNG أو JPG أو WEBP بحجم أقل من 8MB.", ephemeral=True)
+                return
+            reference = await reference_image.read()
+        selected = palette.value if palette else "purple"
+        embed = discord.Embed(title="معاينة مجتمع اللعبتين", description=f"اسم السيرفر: **{server_name}**\nالأقسام: Minecraft وRoblox\nاللون: **{selected}**\nسيتم إنشاء رتب منفصلة وقنوات مخفية عن اللعبة الأخرى. الإدارة ترى القسمين.\n\nلن يتم حذف القنوات الحالية.", colour=discord.Colour(PALETTES[selected]))
+        art = discord.File(make_server_art(server_name, selected, (1200, 420), reference), filename="preview.png")
+        embed.set_image(url="attachment://preview.png")
+        view = SetupConfirmView(self, interaction.user.id, server_name, selected, channel, reference)
+        await interaction.response.send_message(embed=embed, file=art, view=view, ephemeral=True)
+
+
+async def setup(bot):
+    await bot.add_cog(GameCommunityCog(bot))
