@@ -641,15 +641,6 @@ class GameCommunityCog(commands.Cog):
                         "ابدأ بالتسجيل، اختر أسلوب لعبك، ثم ادخل قنوات Survival أو PvP. "
                         "الحروب والتحالفات تُنظّم في قنواتها. افتح تذكرة للدعم أو البلاغات."
                     )
-                if created and name == "open-a-ticket":
-                    await channel.send(
-                        embed=discord.Embed(
-                            title="🎫 REX SUPPORT",
-                            description="اضغط الزر لفتح تذكرة خاصة مع فريق الإدارة. لا تنشر بياناتك الخاصة في العام.",
-                            colour=discord.Colour(0x7652D6)
-                        ),
-                        view=TicketPanelView(self.bot)
-                    )
                 if created and name == "suggestions":
                     await channel.send("اكتب اقتراحك برسالة جديدة. استخدم التفاعلات للتصويت على الاقتراحات.")
         for section, (category_name, names) in VOICE_CHANNELS.items():
