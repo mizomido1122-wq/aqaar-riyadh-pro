@@ -4,11 +4,11 @@ const crypto = require('node:crypto');
 const { put } = require('@vercel/blob');
 
 const DISCORD_API = 'https://discord.com/api/v10';
-const IMAGE_MARKER = /\\s*\\[AQAR_WELCOME_IMAGE=https:\\/\\/[^\\]\\s]+\\]\\s*/g;
+const IMAGE_MARKER = /\s*\[AQAR_WELCOME_IMAGE=https:\/\/[^\]\s]+\]\s*/g;
 
 function authorized(req) {
   const expected = String(process.env.DASHBOARD_PASSWORD || '');
-  const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!expected || !supplied) return false;
   const a = Buffer.from(expected);
   const b = Buffer.from(supplied);
@@ -42,7 +42,7 @@ async function discordRequest(path, token, method = 'GET', body) {
 
 function imageDetails(dataUrl) {
   if (!dataUrl) return null;
-  const match = String(dataUrl).match(/^data:(image\\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+  const match = String(dataUrl).match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
   if (!match) throw new Error('الصورة يجب أن تكون PNG أو JPG أو WEBP أو GIF.');
   const mime = match[1].toLowerCase();
   const bytes = Buffer.from(match[2], 'base64');
@@ -57,12 +57,12 @@ function imageDetails(dataUrl) {
 }
 
 function existingImageUrl(topic) {
-  const match = String(topic || '').match(/\\[AQAR_WELCOME_IMAGE=(https:\\/\\/[^\\]\\s]+)\\]/);
+  const match = String(topic || '').match(/\[AQAR_WELCOME_IMAGE=(https:\/\/[^\]\s]+)\]/);
   return match ? match[1] : '';
 }
 
 function withImageMarker(topic, imageUrl) {
-  const clean = String(topic || '').replace(IMAGE_MARKER, ' ').replace(/\\s{2,}/g, ' ').trim();
+  const clean = String(topic || '').replace(IMAGE_MARKER, ' ').replace(/\s{2,}/g, ' ').trim();
   if (!imageUrl) return clean.slice(0, 1024);
   const marker = '[AQAR_WELCOME_IMAGE=' + imageUrl + ']';
   return (clean ? clean + ' ' : '') + marker;
@@ -84,7 +84,7 @@ module.exports = async function welcomeArt(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     const guildId = String(body.guildId || '');
     const channelId = String(body.channelId || '');
-    if (!/^\\d{17,20}$/.test(guildId) || !/^\\d{17,20}$/.test(channelId)) {
+    if (!/^\d{17,20}$/.test(guildId) || !/^\d{17,20}$/.test(channelId)) {
       return send(res, 400, { ok: false, error: 'اختر سيرفراً وقناة نصية صحيحة.' });
     }
 
@@ -134,7 +134,7 @@ module.exports = async function welcomeArt(req, res) {
     });
 
     if (oldChannel && oldChannel.id !== channelId) {
-      const oldTopic = String(oldChannel.topic || '').replace(IMAGE_MARKER, ' ').replace(/\\s{2,}/g, ' ').trim();
+      const oldTopic = String(oldChannel.topic || '').replace(IMAGE_MARKER, ' ').replace(/\s{2,}/g, ' ').trim();
       if (oldTopic !== String(oldChannel.topic || '')) {
         await discordRequest('/channels/' + oldChannel.id, token, 'PATCH', {
           topic: oldTopic.slice(0, 1024) || null
