@@ -1,6 +1,6 @@
 from pathlib import Path
 
-path = Path("/app/aqaar/views.py")
+path = Path("/app/aqaar/cogs/setup.py")
 source = path.read_text(encoding="utf-8")
 
 old = (
