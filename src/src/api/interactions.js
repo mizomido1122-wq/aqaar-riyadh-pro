@@ -76,7 +76,7 @@ const TEMPLATES = {
 };
 
 const LOCAL_COMMANDS = new Set([
-  'server-create', 'server-wipe', 'server-info', 'server-icon', 'welcome-channel', 'member-info', 'help',
+  'dashboard', 'server-create', 'server-wipe', 'server-info', 'server-icon', 'welcome-channel', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
   'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'do', 'do-help', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
@@ -2196,9 +2196,18 @@ async function runLocalCommand(interaction, commandName) {
   if (!/^\d{17,20}$/.test(channelId)) throw new Error('تعذر تحديد القناة الحالية.');
 
   switch (commandName) {
+    case 'dashboard':
+      return [
+        '**لوحة تحكم عقار الرياض**',
+        'افتح لوحة التحكم من الرابط:',
+        'https://discord-ai-manager-ar.vercel.app/admin.html',
+        '',
+        'سجّل الدخول بحساب Discord نفسه الذي تستخدمه هنا، ثم اختر السيرفر الذي تملك صلاحية إدارته.'
+      ].join('\\n');
     case 'help':
       return [
         '**أوامر AQAR Discord**',
+        '/dashboard فتح لوحة تحكم عقار الرياض برابط خاص',
         '/server-info معلومات السيرفر',
         '/server-icon prompt توليد أيقونة مخصصة للسيرفر بالذكاء الاصطناعي (Manage Server)',
         '/welcome-channel channel تحديد قناة الترحيب الرسمية في Discord (Manage Server)',
