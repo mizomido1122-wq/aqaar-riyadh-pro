@@ -723,31 +723,35 @@ class RexJoinQuestionStepView(discord.ui.View):
         self.add_item(RexJoinQuestionSelect(state))
 
 
-class RexJoinQuestionsView(discord.ui.View):
+class RexWelcomeLanguageSelect(discord.ui.Select):
     def __init__(self, bot):
-        super().__init__(timeout=None)
         self.bot = bot
+        options = [
+            discord.SelectOption(label="العربية", value="ar", emoji="🗣️"),
+            discord.SelectOption(label="English", value="en", emoji="🌐"),
+        ]
+        super().__init__(
+            placeholder="اختر لغتك / Choose your language...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="rex:onboarding:language",
+        )
 
-    @discord.ui.button(
-        label="ابدأ أسئلة الدخول",
-        style=discord.ButtonStyle.success,
-        emoji="📝",
-        custom_id="rex:onboarding:start",
-    )
-    async def start_questions(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def callback(self, interaction: discord.Interaction):
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             await interaction.response.send_message(
-                "هذا الزر يعمل داخل سيرفر REX فقط.", ephemeral=True
+                "هذه القائمة تعمل داخل سيرفر REX فقط.", ephemeral=True
             )
             return
         target_id = 0
         if interaction.message and interaction.message.content:
-            target_match = re.fullmatch(r"<@!?(\d+)>", interaction.message.content.strip())
+            target_match = re.fullmatch(r"<@!?(\\d+)>", interaction.message.content.strip())
             if target_match:
                 target_id = int(target_match.group(1))
         if target_id and target_id != interaction.user.id:
             await interaction.response.send_message(
-                "هذه الأسئلة مخصصة للعضو المشار إليه في رسالة الترحيب فقط.",
+                "هذه الاختيارات مخصصة للعضو المشار إليه في رسالة الترحيب فقط.",
                 ephemeral=True,
             )
             return
@@ -763,17 +767,28 @@ class RexJoinQuestionsView(discord.ui.View):
         )
         if isinstance(completed, dict) and isinstance(completed.get("answers"), dict):
             await interaction.response.send_message(
-                "لقد أكملت أسئلة الدخول بالفعل." if interaction.locale is None or not str(interaction.locale).startswith("en")
+                "لقد أكملت أسئلة الدخول بالفعل." if self.values[0] == "ar"
                 else "You have already completed the join questions.",
                 ephemeral=True,
             )
             return
+
         state = RexJoinWizardState(self.bot, interaction.guild.id, interaction.user.id)
+        state.answers["language"] = self.values[0]
+        state.step = 1
         await interaction.response.send_message(
             embed=state.embed(),
             view=state.view(),
             ephemeral=True,
         )
+
+
+class RexJoinQuestionsView(discord.ui.View):
+    """Persistent language selector shown directly on each new member's welcome card."""
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+        self.add_item(RexWelcomeLanguageSelect(bot))
 
 
 class RexAdminPanelView(discord.ui.View):
