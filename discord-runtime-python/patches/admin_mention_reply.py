@@ -183,12 +183,12 @@ replace_once(
 readme = ROOT / 'README.md'
 replace_once(
     readme,
-    '8. نفّذ /ticket_panel إذا رغبت في نشر لوحة تذاكر إضافية في قناة أخرى.\n',
+    '8. نفّذ `/ticket_panel` إذا رغبت في نشر لوحة تذاكر إضافية في قناة أخرى.\n',
     '9. نفّذ /admin_mention_config enabled:true delay_seconds:45 لتفعيل رد البوت تلقائياً إذا منشن أحد الأعضاء الإدارة ولم يرد مشرف في القناة خلال 45 ثانية. يمكن تغيير التأخير إلى 10–300 ثانية أو إيقاف الميزة عبر enabled:false.\n10. نفّذ /ticket_panel إذا رغبت في نشر لوحة تذاكر إضافية في قناة أخرى.\n',
 )
 replace_once(
     readme,
-    '| المحادثة | منشن البوت في رسالة، /chat_config, /chat_clear |\n',
+    '| المحادثة | منشن البوت في رسالة، `/chat_config`, `/chat_clear` |\n',
     '| المحادثة والدعم | منشن البوت في رسالة، /chat_config, /chat_clear, /admin_mention_config |\n',
 )
 replace_once(
