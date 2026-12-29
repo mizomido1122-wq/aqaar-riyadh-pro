@@ -60,25 +60,32 @@ def make_server_art(name: str, palette: str, size=(1024, 1024), reference: bytes
 
 
 class GameJoinModal(discord.ui.Modal):
-    def __init__(self, game: str, role_id: int):
+    def __init__(self, game: str, role_id: int, guild_id: int | None = None, bot=None):
         super().__init__(title="Minecraft Registration" if game == "minecraft" else "Roblox Registration")
-        self.game, self.role_id = game, role_id
+        self.game, self.role_id, self.guild_id, self.bot = game, role_id, guild_id, bot
         self.player_name = discord.ui.TextInput(label="اسمك داخل اللعبة / Username", max_length=32, required=True)
         self.experience = discord.ui.TextInput(label="خبرتك أو لعبتك المفضلة", max_length=100, required=False)
         self.add_item(self.player_name)
         self.add_item(self.experience)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        guild = interaction.guild
-        if guild is None or not isinstance(interaction.user, discord.Member):
-            await interaction.response.send_message("هذا النموذج يعمل داخل السيرفر فقط.", ephemeral=True)
+        guild = interaction.guild or (self.bot.get_guild(self.guild_id) if self.bot and self.guild_id else None)
+        if guild is None:
+            await interaction.response.send_message("تعذر العثور على السيرفر المرتبط بالتسجيل.", ephemeral=True)
             return
+        member = interaction.user if isinstance(interaction.user, discord.Member) else guild.get_member(interaction.user.id)
+        if member is None:
+            try:
+                member = await guild.fetch_member(interaction.user.id)
+            except discord.NotFound:
+                await interaction.response.send_message("لم أجد عضويتك في السيرفر المرتبط بهذا التسجيل.", ephemeral=True)
+                return
         role = guild.get_role(self.role_id)
         if role is None:
             await interaction.response.send_message("رتبة اللعبة غير موجودة. اطلب من الإدارة إعادة إعداد اللوحة.", ephemeral=True)
             return
         try:
-            await interaction.user.add_roles(role, reason="Game community self-registration")
+            await member.add_roles(role, reason="Game community self-registration")
             await interaction.response.send_message(
                 f"تم تسجيلك في قسم **{self.game.title()}** وإضافة رتبتك. اسمك داخل اللعبة: **{self.player_name.value}**. ستظهر لك قنوات لعبتك الآن.",
                 ephemeral=True,
@@ -88,17 +95,18 @@ class GameJoinModal(discord.ui.Modal):
 
 
 class GameJoinView(discord.ui.View):
-    def __init__(self, minecraft_role: int, roblox_role: int):
+    def __init__(self, minecraft_role: int, roblox_role: int, guild_id: int | None = None, bot=None):
         super().__init__(timeout=None)
         self.minecraft_role, self.roblox_role = minecraft_role, roblox_role
+        self.guild_id, self.bot = guild_id, bot
 
     @discord.ui.button(label="Minecraft", emoji="⛏️", style=discord.ButtonStyle.success, custom_id="aqaar:join:minecraft")
     async def minecraft(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(GameJoinModal("minecraft", self.minecraft_role))
+        await interaction.response.send_modal(GameJoinModal("minecraft", self.minecraft_role, self.guild_id, self.bot))
 
     @discord.ui.button(label="Roblox", emoji="🎮", style=discord.ButtonStyle.primary, custom_id="aqaar:join:roblox")
     async def roblox(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(GameJoinModal("roblox", self.roblox_role))
+        await interaction.response.send_modal(GameJoinModal("roblox", self.roblox_role, self.guild_id, self.bot))
 
 
 class SetupConfirmView(discord.ui.View):
@@ -170,7 +178,7 @@ class SetupConfirmView(discord.ui.View):
             panel = discord.Embed(title=f"🎮 مرحباً بك في {self.name}", description="اختر لعبتك لإكمال التسجيل وفتح قنواتها. قسم الإدارة يرى القسمين.", colour=discord.Colour.from_rgb(*PALETTES[self.palette]))
             panel.set_image(url="attachment://game-community.png")
             art = discord.File(io.BytesIO(make_server_art(self.name, self.palette, (1200, 420), self.reference)), filename="game-community.png")
-            panel_message = await self.channel.send(embed=panel, file=art, view=GameJoinView(roles["minecraft"].id, roles["roblox"].id))
+            panel_message = await self.channel.send(embed=panel, file=art, view=GameJoinView(roles["minecraft"].id, roles["roblox"].id, guild.id, self.cog.bot))
             await self.cog.bot.db.set_setting(guild.id, "game_join_panel", {"message_id": panel_message.id, "channel_id": self.channel.id, "minecraft_role_id": roles["minecraft"].id, "roblox_role_id": roles["roblox"].id})
             await interaction.edit_original_response(content=f"اكتمل إعداد **{self.name}**. تم إنشاء رتب اللعبتين وقنواتهما ولوحة اختيار اللعبة.", view=self)
         except Exception as exc:
@@ -198,10 +206,31 @@ class GameCommunityCog(commands.Cog):
             config = await self.bot.db.get_setting(guild.id, "game_join_panel")
             if config:
                 try:
-                    self.bot.add_view(GameJoinView(int(config["minecraft_role_id"]), int(config["roblox_role_id"])), message_id=int(config["message_id"]))
+                    self.bot.add_view(GameJoinView(int(config["minecraft_role_id"]), int(config["roblox_role_id"]), guild.id, self.bot), message_id=int(config["message_id"]))
                 except (KeyError, TypeError, ValueError):
                     self.bot.logger.exception("Could not restore game join panel for guild %s", guild.id)
             self._restored_guilds.add(guild.id)
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member):
+        config = await self.bot.db.get_setting(member.guild.id, "game_join_panel")
+        if not config:
+            return
+        try:
+            embed = discord.Embed(
+                title=f"مرحباً بك في {member.guild.name}",
+                description="قبل دخول مجتمع السيرفر، اختر لعبتك وأكمل أسئلة التسجيل. بعد التسجيل ستُفتح لك قنوات لعبتك تلقائياً.",
+                colour=discord.Colour.from_rgb(*PALETTES["purple"]),
+            )
+            view = GameJoinView(
+                int(config["minecraft_role_id"]),
+                int(config["roblox_role_id"]),
+                member.guild.id,
+                self.bot,
+            )
+            await member.send(embed=embed, view=view)
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.info("Could not DM game registration to member %s in guild %s", member.id, member.guild.id)
 
     @app_commands.command(name="game_setup_panel", description="إنشاء مجتمع Minecraft وRoblox معاً")
     @app_commands.guild_only()
