@@ -21,7 +21,8 @@ COPY aqaar/cogs/onboarding_native.py /app/aqaar/cogs/onboarding.py
 COPY patches/admin_mention_reply.py /tmp/admin_mention_reply.py
 COPY patches/register_onboarding.py /tmp/register_onboarding.py
 COPY patches/native_onboarding_help.py /tmp/native_onboarding_help.py
-RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py
+COPY patches/sync_guild_commands.py /tmp/sync_guild_commands.py
+RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8080
 CMD ["python", "main.py"]
