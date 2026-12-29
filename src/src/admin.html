@@ -508,6 +508,9 @@ button:disabled{filter:saturate(.6);transform:none}
 .bot-server-empty{grid-column:1/-1;padding:22px;border:1px dashed #48506d;border-radius:14px;color:var(--muted);text-align:center}
 .bot-server-remove{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border:1px solid #7b3446;border-radius:10px;color:#ffe0e6;background:#401b2a;font-size:11px;font-weight:800;white-space:nowrap}.bot-server-remove:hover{background:#632237;border-color:#e66c88}.bot-server-actions{display:flex;flex-direction:column;gap:7px}
 @media(max-width:700px){.bot-server-grid{grid-template-columns:1fr}}
+.welcome-art-preview{display:block;width:100%;max-height:190px;object-fit:cover;border:1px solid var(--line);border-radius:13px;margin-top:10px}
+.welcome-action-row{display:flex;gap:9px;flex-wrap:wrap;margin-top:11px}
+.welcome-action-row button{flex:1;min-width:150px}
 .command-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}
 .command-toolbar input{flex:1;min-width:210px}
 .command-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:14px}
@@ -624,7 +627,18 @@ button:disabled{filter:saturate(.6);transform:none}
   <section class="panel" id="systems">
    <div class="panelhead"><h2>أنظمة المجتمع</h2><span class="pill">COMMUNITY SYSTEMS</span></div>
    <div class="grid">
-    <div class="systemcard"><div class="sysico">👋</div><h3>نظام الترحيب</h3><p>حدد قناة الترحيب الافتراضية التي يستخدمها Discord لرسائل دخول الأعضاء.</p><div class="field"><label>قناة الترحيب</label><select id="welcomeChannel"></select></div><button id="saveWelcome">تفعيل قناة الترحيب</button></div>
+     <div class="systemcard">
+      <div class="sysico">👋</div><h3>نظام الترحيب</h3>
+      <p>اختر قناة الترحيب، وارفع صورة من جهازك لتكون خلفية بطاقة الترحيب المتحركة التي تعرض صورة العضو واسمه.</p>
+      <div class="field"><label>قناة الترحيب</label><select id="welcomeChannel"></select></div>
+      <div class="field"><label>صورة الترحيب الخاصة بك</label><input id="welcomeImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+      <small class="sectionnote">PNG أو JPG أو WEBP أو GIF، حتى 3 ميجابايت. يتم استخدام الصورة كخلفية مع صورة العضو واسمه.</small>
+      <img id="welcomePreview" class="welcome-art-preview hidden" alt="معاينة صورة خلفية الترحيب">
+      <div class="welcome-action-row">
+       <button id="saveWelcome">حفظ قناة وصورة الترحيب</button>
+       <button id="copyWelcomeCommand" type="button" class="secondary">نسخ أمر الترحيب</button>
+      </div>
+     </div>
     <div class="systemcard"><div class="sysico">🧩</div><h3>نظام القنوات والرتب</h3><p>إنشاء قناة أو رتبة بلون مخصص مباشرة في السيرفر.</p><div class="field"><label>اسم القناة</label><input id="channelName" maxlength="100" placeholder="مثال: الإعلانات"></div><div class="field"><label>نوع القناة</label><select id="channelType"><option value="0">نصية</option><option value="2">صوتية</option><option value="4">قسم</option><option value="5">إعلانات</option></select></div><button id="createChannel">إنشاء قناة</button><div class="divider"></div><div class="field"><label>اسم الرتبة</label><input id="roleName" maxlength="100"></div><div class="field"><label>لون الرتبة</label><input id="roleColor" type="color" value="#9b75ff"></div><button id="createRole" class="secondary">إنشاء رتبة</button></div>
    </div>
   </section>
@@ -930,10 +944,50 @@ async function createTicket(){
  try{const data=await api('ticket_create',{guildId:$('guildId').value,title:$('ticketTitle').value,staffRoleId:$('ticketStaffRole').value});status('تم فتح تذكرتك: '+data.channel.name,'ok');await loadGuild();}
  catch(error){status(error.message,'error');}
 }
-async function saveWelcome(){
- try{await api('welcome_channel',{guildId:$('guildId').value,channelId:$('welcomeChannel').value});status('تم تحديد قناة الترحيب الافتراضية.','ok');}
- catch(error){status(error.message,'error');}
+async function previewWelcomeImage(){
+ const file=$('welcomeImage').files[0],preview=$('welcomePreview');
+ if(!file){preview.src='';preview.classList.add('hidden');return;}
+ if(!/^image\\/(?:png|jpeg|webp|gif)$/i.test(file.type))throw new Error('اختر صورة PNG أو JPG أو WEBP أو GIF.');
+ if(file.size>3*1024*1024)throw new Error('حجم صورة الترحيب يجب ألا يتجاوز 3 ميجابايت.');
+ preview.src=await new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('تعذرت قراءة الصورة.'));
+  reader.readAsDataURL(file);
+ });
+ preview.classList.remove('hidden');
 }
+async function copyWelcomeCommand(){
+ const command='/welcome-channel';
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(command);
+  else{
+   const helper=document.createElement('textarea');helper.value=command;document.body.appendChild(helper);helper.select();
+   if(!document.execCommand('copy'))throw new Error('تعذر النسخ من المتصفح.');
+   helper.remove();
+  }
+  status('تم نسخ أمر الترحيب: '+command,'ok');
+ }catch(error){status(error.message||'تعذر نسخ أمر الترحيب.','error');}
+}
+async function saveWelcome(){
+ const button=$('saveWelcome');
+ try{
+  const guildId=$('guildId').value,channelId=$('welcomeChannel').value;
+  if(!guildId||!channelId)throw new Error('اختر السيرفر وقناة الترحيب أولاً.');
+  const image=await imageData('welcomeImage');
+  if(image&&$('welcomeImage').files[0].size>3*1024*1024)throw new Error('حجم صورة الترحيب يجب ألا يتجاوز 3 ميجابايت.');
+  button.disabled=true;button.textContent='جارٍ حفظ الترحيب...';
+  const response=await fetch('/api/welcome-art',{
+   method:'POST',
+   headers:{'Content-Type':'application/json',...(password()?{Authorization:'Bearer '+password()}:{})},
+   body:JSON.stringify({guildId,channelId,image})
+  });
+  const data=await response.json().catch(()=>({error:'تعذر قراءة رد إعداد الترحيب.'}));
+  if(!response.ok||data.ok===false)throw new Error(data.error||('HTTP '+response.status));
+  status(data.message||'تم حفظ نظام الترحيب.','ok');
+  $('welcomeImage').value='';
+ }catch(error){status(error.message,'error');}
+ finally{button.disabled=false;button.textContent='حفظ قناة وصورة الترحيب';}
+}
+
 async function saveAutoMod(){
  try{await api('automod_links',{guildId:$('guildId').value,enabled:$('automodEnabled').checked});status('تم تحديث قاعدة منع الروابط في Discord AutoMod.','ok');}
  catch(error){status(error.message,'error');}
@@ -957,7 +1011,7 @@ $('generateIcon').onclick=()=>generateGuildImage('icon');$('generateBanner').onc
 $('applyGeneratedIcon').onclick=()=>applyGenerated('icon');$('applyGeneratedBanner').onclick=()=>applyGenerated('banner');
 $('createChannel').onclick=createChannel;$('createRole').onclick=createRole;$('buildTemplate').onclick=buildTemplate;
 $('sendAnnouncement').onclick=()=>sendMessage('send_announcement');$('sendSuggestion').onclick=()=>sendMessage('send_suggestion');
-$('createTicket').onclick=createTicket;$('saveWelcome').onclick=saveWelcome;$('saveAutoMod').onclick=saveAutoMod;$('executeMod').onclick=executeMod;
+$('createTicket').onclick=createTicket;$('saveWelcome').onclick=saveWelcome;$('copyWelcomeCommand').onclick=copyWelcomeCommand;$('welcomeImage').addEventListener('change',()=>previewWelcomeImage().catch(error=>status(error.message,'error')));$('saveAutoMod').onclick=saveAutoMod;$('executeMod').onclick=executeMod;
 selectNav();
 $('reloadCommands').onclick=loadCommands;
 $('saveCommands').onclick=saveCommands;
