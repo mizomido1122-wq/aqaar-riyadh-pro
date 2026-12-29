@@ -24,6 +24,7 @@ COPY patches/register_onboarding.py /tmp/register_onboarding.py
 COPY patches/native_onboarding_help.py /tmp/native_onboarding_help.py
 COPY patches/sync_guild_commands.py /tmp/sync_guild_commands.py
 COPY patches/register_game_community.py /tmp/register_game_community.py
+COPY patches/inspect_ticket_source.py /tmp/inspect_ticket_source.py
 RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/register_game_community.py && python /tmp/inspect_ticket_source.py
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8080
