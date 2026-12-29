@@ -76,7 +76,7 @@ module.exports = async function commandManager(req, res) {
   }
 
   const expected = String(process.env.DASHBOARD_PASSWORD || '');
-  const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!safeEqual(supplied, expected)) {
     return res.status(401).json({ ok: false, error: 'مفتاح الإدارة غير صالح أو انتهت الجلسة.' });
   }
