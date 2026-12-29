@@ -355,3 +355,6 @@ module.exports = async function registerCommands(req, res) {
     });
   }
 };
+
+// Shared allowlist used by the private AQAR command manager.
+module.exports.commandCatalog = commands;
