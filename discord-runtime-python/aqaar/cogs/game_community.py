@@ -167,7 +167,7 @@ class SetupConfirmView(discord.ui.View):
                 await guild.edit(name=self.name, reason="Aqaar AI game server setup")
             icon_bytes = make_server_art(self.name, self.palette, reference=self.reference)
             await guild.edit(icon=icon_bytes, reason="Aqaar server branding")
-            panel = discord.Embed(title=f"🎮 مرحباً بك في {self.name}", description="اختر لعبتك لإكمال التسجيل وفتح قنواتها. قسم الإدارة يرى القسمين.", colour=discord.Colour(PALETTES[self.palette]))
+            panel = discord.Embed(title=f"🎮 مرحباً بك في {self.name}", description="اختر لعبتك لإكمال التسجيل وفتح قنواتها. قسم الإدارة يرى القسمين.", colour=discord.Colour.from_rgb(*PALETTES[self.palette]))
             panel.set_image(url="attachment://game-community.png")
             art = discord.File(make_server_art(self.name, self.palette, (1200, 420), self.reference), filename="game-community.png")
             panel_message = await self.channel.send(embed=panel, file=art, view=GameJoinView(roles["minecraft"].id, roles["roblox"].id))
@@ -222,7 +222,7 @@ class GameCommunityCog(commands.Cog):
                 return
             reference = await reference_image.read()
         selected = palette.value if palette else "purple"
-        embed = discord.Embed(title="معاينة مجتمع اللعبتين", description=f"اسم السيرفر: **{server_name}**\nالأقسام: Minecraft وRoblox\nاللون: **{selected}**\nسيتم إنشاء رتب منفصلة وقنوات مخفية عن اللعبة الأخرى. الإدارة ترى القسمين.\n\nلن يتم حذف القنوات الحالية.", colour=discord.Colour(PALETTES[selected]))
+        embed = discord.Embed(title="معاينة مجتمع اللعبتين", description=f"اسم السيرفر: **{server_name}**\nالأقسام: Minecraft وRoblox\nاللون: **{selected}**\nسيتم إنشاء رتب منفصلة وقنوات مخفية عن اللعبة الأخرى. الإدارة ترى القسمين.\n\nلن يتم حذف القنوات الحالية.", colour=discord.Colour.from_rgb(*PALETTES[selected]))
         art = discord.File(make_server_art(server_name, selected, (1200, 420), reference), filename="preview.png")
         embed.set_image(url="attachment://preview.png")
         view = SetupConfirmView(self, interaction.user.id, server_name, selected, channel, reference)
