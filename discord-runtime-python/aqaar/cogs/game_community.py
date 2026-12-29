@@ -1003,6 +1003,29 @@ class GameCommunityCog(commands.Cog):
         }
         role_ids = dict(config.get("onboarding_role_ids", {}))
         roles = {}
+        # Migrate the former auto-member role into Arabic so current members keep their access.
+        if not role_ids.get("language_ar"):
+            legacy_id = int(config.get("member_role_id", 0) or 0)
+            legacy_role = guild.get_role(legacy_id) if legacy_id else None
+            legacy_names = {ROLE_NAMES["member"], *OLD_ROLE_NAMES.get("member", [])}
+            if legacy_role and legacy_role.name in legacy_names:
+                await legacy_role.edit(
+                    name=ROLE_NAMES["language_ar"],
+                    colour=discord.Colour(role_colours["language_ar"]),
+                    reason="REX ترحيل رتبة الأعضاء الحالية إلى رتبة اللغة العربية",
+                )
+                role_ids["language_ar"] = legacy_role.id
+                roles["language_ar"] = legacy_role
+                new_member_role = discord.utils.get(guild.roles, name=ROLE_NAMES["member"])
+                if new_member_role is None:
+                    new_member_role = await guild.create_role(
+                        name=ROLE_NAMES["member"],
+                        colour=discord.Colour(0x7B65D8),
+                        permissions=discord.Permissions.none(),
+                        reason="REX إنشاء رتبة عضو عامة بعد ترحيل أسئلة اللغة",
+                    )
+                config["member_role_id"] = new_member_role.id
+
         for key, colour in role_colours.items():
             role = guild.get_role(int(role_ids.get(key, 0) or 0)) if role_ids.get(key) else None
             if role is None:
@@ -1015,23 +1038,6 @@ class GameCommunityCog(commands.Cog):
                 )
             roles[key] = role
             role_ids[key] = role.id
-
-        # Existing members with the old auto-member role keep Arabic access until they choose a language.
-        old_member_role_id = int(config.get("member_role_id", 0) or 0)
-        old_member_role = guild.get_role(old_member_role_id) if old_member_role_id else None
-        if old_member_role:
-            for cached_member in guild.members:
-                if old_member_role in cached_member.roles and roles["language_ar"] not in cached_member.roles and roles["language_en"] not in cached_member.roles:
-                    try:
-                        await cached_member.add_roles(
-                            roles["language_ar"],
-                            reason="REX انتقال أسئلة اللغة: الحفاظ على وصول الأعضاء الحاليين",
-                        )
-                    except (discord.Forbidden, discord.HTTPException):
-                        self.bot.logger.warning(
-                            "Could not preserve Arabic access for legacy member %s in guild %s",
-                            cached_member.id, guild.id
-                        )
 
         everyone = guild.default_role
         owner_role = guild.get_role(int(config.get("owner_role_id", 0) or 0))
