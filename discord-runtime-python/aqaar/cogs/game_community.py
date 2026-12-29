@@ -678,7 +678,7 @@ class RexJoinQuestionsView(discord.ui.View):
             return
         target_id = 0
         if interaction.message and interaction.message.content:
-            target_match = re.fullmatch(r"<@!?(\\d+)>", interaction.message.content.strip())
+            target_match = re.fullmatch(r"<@!?(\d+)>", interaction.message.content.strip())
             if target_match:
                 target_id = int(target_match.group(1))
         if target_id and target_id != interaction.user.id:
