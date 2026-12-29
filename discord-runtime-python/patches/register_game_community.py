@@ -21,17 +21,17 @@ if "self._guild_command_sync_complete" not in source:
 # Keep the Python command tree available to handle interactions, but only
 # publish the commands that the owner has currently enabled in Discord.
 if "self._aqar_command_sync_filter_installed = True" not in source:
-    import_anchor = "import discord\\n"
-    if "from discord.http import Route\\n" not in source:
+    import_anchor = "import discord\n"
+    if "from discord.http import Route\n" not in source:
         if import_anchor not in source:
             raise RuntimeError("Could not add Discord Route import for command preference sync")
         source = source.replace(
             import_anchor,
-            import_anchor + "from discord.http import Route\\n",
+            import_anchor + "from discord.http import Route\n",
             1,
         )
 
-    command_sync_anchor = '        self._guild_command_sync_complete: set[int] = set()\\n'
+    command_sync_anchor = '        self._guild_command_sync_complete: set[int] = set()\n'
     wrapper = '''        self._aqar_command_sync_filter_installed = True
         self._aqar_command_sync_busy = False
         _aqar_original_tree_sync = self.tree.sync
