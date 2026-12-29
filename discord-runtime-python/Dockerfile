@@ -18,11 +18,13 @@ COPY legacy-idle-server.py /app/legacy-idle-server.py
 COPY aqaar/onboarding.py /app/aqaar/onboarding.py
 COPY aqaar/cogs/onboarding.py /app/aqaar/cogs/onboarding.py
 COPY aqaar/cogs/onboarding_native.py /app/aqaar/cogs/onboarding.py
+COPY aqaar/cogs/game_community.py /app/aqaar/cogs/game_community.py
 COPY patches/admin_mention_reply.py /tmp/admin_mention_reply.py
 COPY patches/register_onboarding.py /tmp/register_onboarding.py
 COPY patches/native_onboarding_help.py /tmp/native_onboarding_help.py
 COPY patches/sync_guild_commands.py /tmp/sync_guild_commands.py
-RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py
+COPY patches/register_game_community.py /tmp/register_game_community.py
+RUN python /tmp/admin_mention_reply.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/register_game_community.py
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8080
 CMD ["python", "main.py"]
