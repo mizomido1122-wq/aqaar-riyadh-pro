@@ -23,13 +23,14 @@ if "self._guild_command_sync_complete" not in source:
 if "self._aqar_command_sync_filter_installed = True" not in source:
     import_anchor = "import discord\n"
     if "from discord.http import Route\n" not in source:
-        if import_anchor not in source:
-            raise RuntimeError("Could not add Discord Route import for command preference sync")
-        source = source.replace(
-            import_anchor,
-            import_anchor + "from discord.http import Route\n",
-            1,
-        )
+        if import_anchor in source:
+            source = source.replace(
+                import_anchor,
+                import_anchor + "from discord.http import Route\\n",
+                1,
+            )
+        else:
+            source = "from discord.http import Route\\n" + source
 
     command_sync_anchor = '        self._guild_command_sync_complete: set[int] = set()\n'
     wrapper = '''        self._aqar_command_sync_filter_installed = True
