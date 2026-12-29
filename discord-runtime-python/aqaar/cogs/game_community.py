@@ -717,6 +717,20 @@ class GameCommunityCog(commands.Cog):
                     old_panel = await ticket_channel.fetch_message(int(old_config["ticket_panel_message_id"]))
                 except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
                     old_panel = None
+            # Migrate the first-generation REX ticket panel that did not save its message ID.
+            if old_panel is None:
+                try:
+                    async for candidate in ticket_channel.history(limit=50):
+                        if candidate.author.id != self.bot.user.id:
+                            continue
+                        if any(
+                            embed.title and ("REX SUPPORT" in embed.title or "مركز التذاكر" in embed.title)
+                            for embed in candidate.embeds
+                        ):
+                            old_panel = candidate
+                            break
+                except discord.HTTPException:
+                    self.bot.logger.warning("Could not scan for an older REX ticket panel")
             ticket_file = discord.File(
                 io.BytesIO(make_rex_gif((900,390),footer="REX SUPPORT • CHOOSE A REASON")),
                 filename="rex-ticket-panel.gif"
