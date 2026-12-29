@@ -20,6 +20,14 @@ ROLE_NAMES = {
     "pvp": "⚔️・مقاتل",
     "war": "🔥・محارب",
     "member": "👤・عضو",
+    "language_ar": "🌐・العربية",
+    "language_en": "🌐・English",
+    "edition_bedrock": "🧱・Bedrock",
+    "edition_java": "☕・Java",
+    "device_mobile": "📱・جوال",
+    "device_pc": "🖥️・PC",
+    "device_console": "🎮・Console",
+    "creator": "📸・صانع محتوى",
 }
 OLD_ROLE_NAMES = {
     "admin": ["REX • Admin"],
@@ -69,11 +77,11 @@ AR_VOICE_NAMES = {
 CHANNELS = {
     "start": {
         "category": "01 • START HERE",
-        "items": ["welcome", "rules", "announcements", "server-guide"],
+        "items": ["welcome"],
     },
     "community": {
         "category": "02 • COMMUNITY",
-        "items": ["general-chat", "introductions", "media", "looking-for-team", "marketplace"],
+        "items": ["rules", "announcements", "server-guide", "general-chat", "introductions", "media", "looking-for-team", "marketplace"],
     },
     "pvp": {
         "category": "03 • SURVIVAL & WAR",
@@ -522,162 +530,189 @@ class TicketCloseView(discord.ui.View):
             await interaction.followup.send("حدث خطأ غير متوقع أثناء إغلاق التذكرة.",ephemeral=True)
 
 
-class RexAddJoinQuestionsModal(discord.ui.Modal):
-    def __init__(self, bot, available_slots: int = 5):
-        super().__init__(title="إضافة الأسئلة", timeout=300)
+REX_JOIN_QUESTIONS = [
+    {
+        "key": "language",
+        "title_ar": "وش لغتك؟",
+        "title_en": "Which language do you speak?",
+        "options": [
+            ("ar", "العربية", "Arabic", "🗣️"),
+            ("en", "English", "English", "🌐"),
+        ],
+    },
+    {
+        "key": "edition",
+        "title_ar": "أي نسخة ماينكرافت تلعب؟",
+        "title_en": "Which Minecraft edition do you play?",
+        "options": [
+            ("bedrock", "بدروك", "Bedrock", "🧱"),
+            ("java", "جافا", "Java", "☕"),
+        ],
+    },
+    {
+        "key": "device",
+        "title_ar": "على أي جهاز تلعب؟",
+        "title_en": "Which device do you play on?",
+        "options": [
+            ("mobile", "جوال أو تابلت", "Phone or tablet", "📱"),
+            ("pc", "كمبيوتر", "PC", "🖥️"),
+            ("console", "بلايستيشن أو إكس بوكس أو سويتش", "Console", "🎮"),
+        ],
+    },
+    {
+        "key": "creator",
+        "title_ar": "هل تصوّر أو تصنع محتوى للسيرفر؟",
+        "title_en": "Do you record videos or create content for the server?",
+        "options": [
+            ("yes", "نعم، أصوّر وأصنع محتوى", "Yes, I create content", "📸"),
+            ("no", "لا، ألعب فقط", "No, I just play", "🎮"),
+        ],
+    },
+]
+
+
+def rex_question_label(question: dict, language: str) -> str:
+    return question["title_en"] if language == "en" else question["title_ar"]
+
+
+class RexJoinWizardState:
+    def __init__(self, bot, guild_id: int, user_id: int):
         self.bot = bot
-        self.fields = []
-        labels = ("السؤال الأول", "السؤال الثاني", "السؤال الثالث", "السؤال الرابع", "السؤال الخامس")
-        for label in labels[:max(1, min(5, available_slots))]:
-            field = discord.ui.TextInput(
-                label=label,
-                placeholder="اكتب سؤالك هنا...",
-                max_length=100,
-                required=False,
-            )
-            self.fields.append(field)
-            self.add_item(field)
+        self.guild_id = guild_id
+        self.user_id = user_id
+        self.step = 0
+        self.answers: dict[str, str] = {}
 
-    async def on_submit(self, interaction: discord.Interaction):
-        if not await RexAdminPanelView(self.bot)._authorized(interaction):
-            await interaction.response.send_message(
-                "هذا الإجراء مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True
-            )
-            return
-        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
-        questions = config.get("onboarding_questions", [])
-        if not isinstance(questions, list):
-            questions = []
-        questions = [str(item).strip() for item in questions if str(item).strip()][:5]
-        submitted = [str(field.value or "").strip() for field in self.fields]
-        submitted = [question for question in submitted if question]
-        if not submitted:
-            await interaction.response.send_message(
-                "اكتب سؤالاً واحداً على الأقل قبل الحفظ.", ephemeral=True
-            )
-            return
-        added = []
-        duplicates = 0
-        for question in submitted:
-            if question in questions:
-                duplicates += 1
-                continue
-            if len(questions) >= 5:
-                break
-            questions.append(question)
-            added.append(question)
-        if not added:
-            await interaction.response.send_message(
-                "لم تتم إضافة أسئلة جديدة. قد تكون الأسئلة مكررة أو وصلت للحد الأعلى (5).",
-                ephemeral=True,
-            )
-            return
-        config["onboarding_questions"] = questions
-        await self.bot.db.set_setting(interaction.guild_id, "rex_setup_config", config)
-        summary = "\n".join(
-            f"{index}. {question}" for index, question in enumerate(questions, start=1)
-        )
-        note = f" تم تجاهل {duplicates} سؤال مكرر." if duplicates else ""
-        await interaction.response.send_message(
-            f"✅ تمت إضافة **{len(added)}** سؤال/أسئلة. أصبح لديك **{len(questions)} من 5**.{note}\n"
-            + summary
-            + "\nستظهر أسئلتك نفسها للأعضاء الجدد، بدون أي أسئلة افتراضية.",
-            ephemeral=True,
-        )
+    @property
+    def language(self) -> str:
+        return self.answers.get("language", "ar")
 
-
-class RexJoinQuestionsModal(discord.ui.Modal):
-    def __init__(self, bot, questions: list[str]):
-        super().__init__(title="أسئلة دخول سيرفر ماينكرافت", timeout=600)
-        self.bot = bot
-        self.questions = questions[:5]
-        self.fields = []
-        for index, question in enumerate(self.questions, start=1):
-            field = discord.ui.TextInput(
-                label=f"{index}. {question[:42]}",
-                style=discord.TextStyle.paragraph,
-                placeholder="اكتب إجابتك هنا...",
-                min_length=1,
-                max_length=500,
-                required=True,
-            )
-            self.fields.append(field)
-            self.add_item(field)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        guild = interaction.guild
-        member = interaction.user if isinstance(interaction.user, discord.Member) else None
-        if guild is None or member is None:
-            await interaction.response.send_message(
-                "افتح نموذج الأسئلة من داخل سيرفر REX.", ephemeral=True
-            )
-            return
-        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
-        current_questions = config.get("onboarding_questions", [])
-        if not isinstance(current_questions, list) or not current_questions:
-            await interaction.response.send_message(
-                "لا توجد أسئلة دخول مفعّلة حالياً. اطلب من الإدارة تحديث اللوحة.",
-                ephemeral=True,
-            )
-            return
-        answers = [
-            {"question": question, "answer": str(field.value).strip()}
-            for question, field in zip(self.questions, self.fields)
-        ]
-        record = {
-            "answers": answers,
-            "completed_at": int(time.time()),
-        }
-        await self.bot.db.set_setting(
-            guild.id, f"rex_onboarding_member:{member.id}", record
-        )
-
-        member_role_id = int(config.get("member_role_id", 0) or 0)
-        member_role = guild.get_role(member_role_id) if member_role_id else None
-        role_granted = member_role is not None and member_role in member.roles
-        if member_role and member_role not in member.roles:
-            try:
-                await member.add_roles(member_role, reason="REX completed Minecraft join questions")
-                role_granted = True
-            except (discord.Forbidden, discord.HTTPException):
-                self.bot.logger.exception(
-                    "Could not grant REX member role after onboarding for %s", member.id
-                )
-
-        log_id = int(config.get("join_log_channel_id", 0) or 0)
-        log_channel = guild.get_channel(log_id) if log_id else None
-        if not isinstance(log_channel, discord.TextChannel):
-            panel_id = int(config.get("admin_panel_channel_id", 0) or 0)
-            log_channel = guild.get_channel(panel_id) if panel_id else None
-        if isinstance(log_channel, discord.TextChannel):
-            embed = discord.Embed(
-                title="📝 إجابات أسئلة عضو جديد",
-                description=f"العضو: {member.mention}\nالمعرّف: `{member.id}`",
-                colour=discord.Colour(0x7652D6),
-            )
-            for item in answers:
-                embed.add_field(
-                    name=item["question"][:256],
-                    value=item["answer"][:1024] or "—",
-                    inline=False,
-                )
-            try:
-                await log_channel.send(
-                    embed=embed, allowed_mentions=discord.AllowedMentions.none()
-                )
-            except discord.HTTPException:
-                self.bot.logger.exception(
-                    "Could not post REX onboarding answers for member %s", member.id
-                )
-
-        if role_granted:
-            message = "✅ اكتملت أسئلة الدخول وتم حفظ إجاباتك وإضافتك إلى أعضاء السيرفر. أهلاً بك!"
+    def embed(self) -> discord.Embed:
+        question = REX_JOIN_QUESTIONS[self.step]
+        if self.step == 0:
+            description = "اختر اللغة التي تفضّلها. / Choose your preferred language."
+            title = "🌍 اختر لغتك | Choose your language"
         else:
-            message = (
-                "✅ تم حفظ إجاباتك، لكن تعذر منحك رتبة العضو تلقائياً. "
-                "أبلغ الإدارة حتى تراجع صلاحيات البوت."
+            title = f"السؤال {self.step + 1} من 4" if self.language == "ar" else f"Question {self.step + 1} of 4"
+            description = rex_question_label(question, self.language)
+        embed = discord.Embed(
+            title=title,
+            description=description,
+            colour=discord.Colour(0x7652D6),
+        )
+        embed.set_footer(
+            text="اختر إجابة واحدة فقط • One choice only"
+            if self.step == 0 else
+            ("اختر إجابة واحدة فقط" if self.language == "ar" else "Choose one option only")
+        )
+        return embed
+
+    def view(self) -> "RexJoinQuestionStepView":
+        return RexJoinQuestionStepView(self)
+
+
+class RexJoinQuestionSelect(discord.ui.Select):
+    def __init__(self, state: RexJoinWizardState):
+        self.state = state
+        question = REX_JOIN_QUESTIONS[state.step]
+        language = state.language
+        options = []
+        for value, label_ar, label_en, emoji in question["options"]:
+            label = label_en if language == "en" else label_ar
+            options.append(discord.SelectOption(
+                label=label,
+                value=value,
+                emoji=emoji,
+                default=state.answers.get(question["key"]) == value,
+            ))
+        placeholder = (
+            "اختر إجابة واحدة..." if language == "ar" else "Choose one option..."
+        )
+        super().__init__(
+            placeholder=placeholder,
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id=f"rex:onboarding:choice:{state.step}:{state.user_id}",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.state.user_id or interaction.guild_id != self.state.guild_id:
+            await interaction.response.send_message(
+                "هذه الأسئلة مخصصة للعضو الذي بدأها فقط.", ephemeral=True
             )
-        await interaction.response.send_message(message, ephemeral=True)
+            return
+        question = REX_JOIN_QUESTIONS[self.state.step]
+        self.state.answers[question["key"]] = self.values[0]
+        if self.state.step < len(REX_JOIN_QUESTIONS) - 1:
+            self.state.step += 1
+            await interaction.response.edit_message(
+                embed=self.state.embed(),
+                view=self.state.view(),
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        cog = self.state.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.edit_original_response(
+                content="تعذر تحميل نظام أسئلة REX. أبلغ الإدارة.",
+                embed=None,
+                view=None,
+            )
+            return
+        try:
+            role_granted = await cog.complete_join_onboarding(
+                interaction.guild, interaction.user, self.state.answers
+            )
+            language = self.state.language
+            answers_text = [
+                ("اللغة" if language == "ar" else "Language",
+                 "العربية" if self.state.answers["language"] == "ar" else "English"
+                 if language == "en" else
+                 ("Arabic" if self.state.answers["language"] == "ar" else "English")),
+                ("نسخة اللعبة" if language == "ar" else "Edition",
+                 "بدروك" if self.state.answers["edition"] == "bedrock" and language == "ar" else
+                 "جافا" if self.state.answers["edition"] == "java" and language == "ar" else
+                 "Bedrock" if self.state.answers["edition"] == "bedrock" else "Java"),
+                ("الجهاز" if language == "ar" else "Device",
+                 {"mobile": "جوال", "pc": "كمبيوتر", "console": "كونسول"}[self.state.answers["device"]]
+                 if language == "ar" else
+                 {"mobile": "Phone", "pc": "PC", "console": "Console"}[self.state.answers["device"]]),
+                ("صناعة المحتوى" if language == "ar" else "Content creator",
+                 "نعم" if self.state.answers["creator"] == "yes" and language == "ar" else
+                 "لا" if language == "ar" else
+                 "Yes" if self.state.answers["creator"] == "yes" else "No"),
+            ]
+            summary = "\n".join(f"**{label}:** {value}" for label, value in answers_text)
+            if role_granted:
+                heading = "✅ اكتملت أسئلة الدخول!" if language == "ar" else "✅ Join questions completed!"
+                footer = "أصبحت قنوات لغتك متاحة لك الآن. أهلاً بك!" if language == "ar" else "Your language channels are now available. Welcome!"
+            else:
+                heading = "✅ تم حفظ اختياراتك" if language == "ar" else "✅ Your choices were saved"
+                footer = "تعذر منح الرتب تلقائيًا. أبلغ الإدارة." if language == "ar" else "Roles could not be assigned automatically. Please contact staff."
+            done = discord.Embed(
+                title=heading,
+                description=summary + "\n\n" + footer,
+                colour=discord.Colour.green() if role_granted else discord.Colour.orange(),
+            )
+            await interaction.edit_original_response(content=None, embed=done, view=None)
+        except Exception:
+            self.state.bot.logger.exception(
+                "REX join questionnaire completion failed for member %s",
+                interaction.user.id,
+            )
+            await interaction.edit_original_response(
+                content="تعذر حفظ إجاباتك الآن. حاول مرة أخرى أو أبلغ الإدارة.",
+                embed=None,
+                view=None,
+            )
+
+
+class RexJoinQuestionStepView(discord.ui.View):
+    def __init__(self, state: RexJoinWizardState):
+        super().__init__(timeout=900)
+        self.add_item(RexJoinQuestionSelect(state))
 
 
 class RexJoinQuestionsView(discord.ui.View):
@@ -686,7 +721,7 @@ class RexJoinQuestionsView(discord.ui.View):
         self.bot = bot
 
     @discord.ui.button(
-        label="الإجابة عن أسئلة الدخول",
+        label="ابدأ أسئلة الدخول",
         style=discord.ButtonStyle.success,
         emoji="📝",
         custom_id="rex:onboarding:start",
@@ -704,27 +739,32 @@ class RexJoinQuestionsView(discord.ui.View):
                 target_id = int(target_match.group(1))
         if target_id and target_id != interaction.user.id:
             await interaction.response.send_message(
-                "هذه الأسئلة مخصصة للعضو المشار إليه في رسالة الترحيب فقط.", ephemeral=True
+                "هذه الأسئلة مخصصة للعضو المشار إليه في رسالة الترحيب فقط.",
+                ephemeral=True,
             )
             return
         config = await self.bot.db.get_setting(interaction.guild.id, "rex_setup_config") or {}
-        questions = config.get("onboarding_questions", [])
-        if not isinstance(questions, list):
-            questions = []
-        questions = [str(item).strip() for item in questions if str(item).strip()][:5]
-        if not questions:
+        if not config.get("join_questions_enabled", True):
             await interaction.response.send_message(
-                "لا توجد أسئلة دخول مفعّلة حالياً.", ephemeral=True
+                "أسئلة الدخول غير مفعلة حالياً. راجع إدارة السيرفر.",
+                ephemeral=True,
             )
             return
-        member_role_id = int(config.get("member_role_id", 0) or 0)
-        member_role = interaction.guild.get_role(member_role_id) if member_role_id else None
+        role_ids = config.get("onboarding_role_ids", {})
+        member_role = interaction.guild.get_role(int(config.get("member_role_id", 0) or 0))
         if member_role and member_role in interaction.user.roles:
             await interaction.response.send_message(
-                "لقد أكملت الدخول بالفعل، وتم منحك رتبة العضو.", ephemeral=True
+                "لقد أكملت أسئلة الدخول بالفعل." if interaction.locale is None or not str(interaction.locale).startswith("en")
+                else "You have already completed the join questions.",
+                ephemeral=True,
             )
             return
-        await interaction.response.send_modal(RexJoinQuestionsModal(self.bot, questions))
+        state = RexJoinWizardState(self.bot, interaction.guild.id, interaction.user.id)
+        await interaction.response.send_message(
+            embed=state.embed(),
+            view=state.view(),
+            ephemeral=True,
+        )
 
 
 class RexAdminPanelView(discord.ui.View):
@@ -899,17 +939,21 @@ class RexAdminPanelView(discord.ui.View):
             )
             return
         config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
-        existing = config.get("onboarding_questions", [])
-        existing = existing if isinstance(existing, list) else []
-        remaining = max(0, 5 - len(existing))
-        if remaining <= 0:
-            await interaction.response.send_message(
-                "وصلت للحد الأعلى وهو 5 أسئلة. احذف بعض الأسئلة قبل إضافة المزيد.",
-                ephemeral=True,
-            )
-            return
-        await interaction.response.send_modal(
-            RexAddJoinQuestionsModal(self.bot, available_slots=remaining)
+        config["join_questions_enabled"] = True
+        await self.bot.db.set_setting(interaction.guild_id, "rex_setup_config", config)
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is not None:
+            try:
+                await cog.ensure_join_language_spaces(interaction.guild, config)
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.exception(
+                    "Could not ensure REX language channels for guild %s",
+                    interaction.guild_id,
+                )
+        await interaction.response.send_message(
+            "✅ تم تفعيل أسئلة الدخول الجاهزة: اللغة، Bedrock أو Java، الجهاز، وصناعة المحتوى. "
+            "تظهر كاختيارات، ولا يحتاج العضو إلى كتابة إجابات.",
+            ephemeral=True,
         )
 
 
