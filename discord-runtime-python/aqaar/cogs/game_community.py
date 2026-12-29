@@ -798,17 +798,22 @@ class GameCommunityCog(commands.Cog):
                     result["bot_avatar"]=True
                 except (discord.Forbidden,discord.HTTPException,ValueError):
                     self.bot.logger.exception("Could not update the global REX bot avatar")
+            else:
+                result["bot_avatar"]=True
 
+            # Application icon and bot user avatar are separate Discord identity fields.
+            stored_app=await self.bot.db.get_setting(guild.id,"rex_application_icon_signature")
+            if force or stored_app!=signature:
                 try:
                     application=self.bot.application
                     if application is None:
                         application=await self.bot.application_info()
                     await application.edit(icon=icon_data,reason="REX application icon branding")
+                    await self.bot.db.set_setting(guild.id,"rex_application_icon_signature",signature)
                     result["application_icon"]=True
                 except (discord.Forbidden,discord.HTTPException,ValueError,AttributeError):
                     self.bot.logger.exception("Could not update the REX Discord application icon")
             else:
-                result["bot_avatar"]=True
                 result["application_icon"]=True
             self._bot_avatar_updated=result["bot_avatar"] and result["application_icon"]
         return result
