@@ -1133,6 +1133,100 @@ class RexEnglishChannelsConfirmView(discord.ui.View):
         )
 
 
+class ServerBuildAdminPanelView(discord.ui.View):
+    """Persistent controls published by the general /setup server builder."""
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            return False
+        if member.id == guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.manage_guild:
+            return True
+        if any(role.permissions.manage_guild or role.permissions.administrator for role in member.roles):
+            return True
+        await interaction.response.send_message(
+            "هذه اللوحة لمالك السيرفر والإدارة فقط.", ephemeral=True
+        )
+        return False
+
+    @discord.ui.button(
+        label="إزالة رومات الإنجليزية",
+        style=discord.ButtonStyle.danger,
+        emoji="🇬🇧",
+        custom_id="aqaar:server-admin:remove-english",
+        row=0,
+    )
+    async def remove_english(self, interaction: discord.Interaction, button: discord.ui.Button):
+        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config", {})
+        if isinstance(config, dict) and config.get("english_channels_enabled") is False:
+            await interaction.response.send_message(
+                "رومات الإنجليزية متوقفة بالفعل.", ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            "سيُحذف قسم **English Community** الذي أنشأه البوت فقط، ولن تُحذف أي قناة أخرى. أكّد العملية:",
+            ephemeral=True,
+            view=RexEnglishChannelsConfirmView(
+                self.bot, interaction.guild_id, interaction.user.id
+            ),
+        )
+
+    @discord.ui.button(
+        label="حالة الحماية",
+        style=discord.ButtonStyle.secondary,
+        emoji="🛡️",
+        custom_id="aqaar:server-admin:security-status",
+        row=0,
+    )
+    async def security_status(self, interaction: discord.Interaction, button: discord.ui.Button):
+        config = await self.bot.db.get_setting(
+            interaction.guild_id, "server_security_config", {}
+        )
+        enabled = isinstance(config, dict) and bool(config.get("enabled"))
+        delay = 10
+        ticket = await self.bot.db.get_setting(
+            interaction.guild_id, "ticket_auto_reply_config", {}
+        )
+        if isinstance(ticket, dict):
+            delay = int(ticket.get("delay_seconds", 10) or 10)
+        await interaction.response.send_message(
+            f"حماية السبام: **{'مفعّلة' if enabled else 'متوقفة'}**\\n"
+            f"الرد التلقائي في التذاكر: **{delay} ثانية**.",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="تبديل الحماية",
+        style=discord.ButtonStyle.primary,
+        emoji="🛡️",
+        custom_id="aqaar:server-admin:toggle-security",
+        row=0,
+    )
+    async def toggle_security(self, interaction: discord.Interaction, button: discord.ui.Button):
+        config = await self.bot.db.get_setting(
+            interaction.guild_id, "server_security_config", {}
+        )
+        if not isinstance(config, dict):
+            config = {}
+        config["enabled"] = not bool(config.get("enabled", False))
+        config.setdefault("window_seconds", 8)
+        config.setdefault("max_messages", 8)
+        config.setdefault("mention_limit", 6)
+        config.setdefault("timeouts", [60, 300, 3600, 86400])
+        await self.bot.db.set_setting(
+            interaction.guild_id, "server_security_config", config
+        )
+        await interaction.response.send_message(
+            "تم " + ("تشغيل" if config["enabled"] else "إيقاف") +
+            " حماية السبام والتايم آوت.",
+            ephemeral=True,
+        )
+
+
 class GameCommunityCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -1144,43 +1238,11 @@ class GameCommunityCog(commands.Cog):
         self._pending_ticket_replies: dict[int, asyncio.Task] = {}
 
     async def cog_load(self):
-        # Temporary line-numbered inspection of the server-builder workflow.
-        try:
-            import ast
-            from pathlib import Path
-            app_root = Path(__file__).resolve().parents[1]
-            targets = (
-                (app_root / "cogs" / "setup.py", {"setup", "_publish_ticket_panel"}),
-                (app_root / "templates.py", {"build_template"}),
-                (app_root / "views.py", {"SetupConfirmView", "TicketPanelView", "TicketOpenModal", "TicketControlView"}),
-            )
-            for path, wanted in targets:
-                if not path.exists():
-                    continue
-                source_lines = path.read_text(encoding="utf-8").splitlines()
-                tree = ast.parse("\n".join(source_lines))
-                for node in ast.walk(tree):
-                    name = getattr(node, "name", "")
-                    if name not in wanted:
-                        continue
-                    start = max(1, getattr(node, "lineno", 1))
-                    end = min(len(source_lines), getattr(node, "end_lineno", start))
-                    section = "\n".join(
-                        f"{line_no}: {source_lines[line_no-1]}"
-                        for line_no in range(start, end+1)
-                    )
-                    for offset in range(0, len(section), 1300):
-                        self.bot.logger.warning(
-                            "AQAR_SETUP_LINES %s:%s %s",
-                            path.name, name,
-                            section[offset:offset+1300].replace("\n", " | "),
-                        )
-        except Exception:
-            self.bot.logger.exception("AQAR setup line inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
         self.bot.add_view(RexJoinQuestionsView(self.bot))
+        self.bot.add_view(ServerBuildAdminPanelView(self.bot))
 
     async def cog_unload(self):
         tasks = tuple(self._pending_ticket_replies.values())
@@ -2307,6 +2369,348 @@ class GameCommunityCog(commands.Cog):
         if config:
             await self._log(member.guild,f"📥 انضم {member.mention} إلى REX.")
 
+    async def _grant_bot_access_to_all_channels(self, guild: discord.Guild) -> int:
+        """Ensure the bot can read and operate in every existing server room."""
+        bot_member = guild.me
+        if bot_member is None:
+            return 0
+        changed = 0
+        for channel in tuple(guild.channels):
+            if isinstance(channel, discord.CategoryChannel):
+                required = {
+                    "view_channel": True,
+                    "manage_channels": True,
+                }
+            elif isinstance(channel, discord.TextChannel):
+                required = {
+                    "view_channel": True,
+                    "send_messages": True,
+                    "read_message_history": True,
+                    "attach_files": True,
+                    "embed_links": True,
+                    "manage_messages": True,
+                    "manage_channels": True,
+                }
+            elif isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+                required = {
+                    "view_channel": True,
+                    "connect": True,
+                    "speak": True,
+                    "manage_channels": True,
+                }
+            else:
+                continue
+            current = channel.permissions_for(bot_member)
+            if all(getattr(current, key, False) for key in required):
+                continue
+            overwrite = channel.overwrites_for(bot_member)
+            overwrite.update(**required)
+            try:
+                await channel.set_permissions(
+                    bot_member,
+                    overwrite=overwrite,
+                    reason="عقار الرياض: منح البوت صلاحية العمل في قنوات السيرفر",
+                )
+                changed += 1
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.warning(
+                    "Could not grant bot access to channel %s in guild %s",
+                    channel.id, guild.id,
+                )
+        return changed
+
+    async def _ensure_build_admin_panel(self, guild: discord.Guild) -> discord.TextChannel:
+        """Create one private admin room for the controls included in /setup."""
+        config = await self.bot.db.get_setting(guild.id, "server_build_config", {})
+        if not isinstance(config, dict):
+            config = {}
+        bot_member = guild.me
+        owner = guild.get_member(guild.owner_id)
+        if owner is None:
+            try:
+                owner = await guild.fetch_member(guild.owner_id)
+            except discord.HTTPException:
+                owner = None
+
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        }
+        if owner is not None:
+            overwrites[owner] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True
+            )
+        staff_roles = [
+            role for role in guild.roles
+            if not role.is_default()
+            and not role.managed
+            and (
+                role.permissions.administrator
+                or role.permissions.manage_guild
+            )
+        ]
+        for role in staff_roles:
+            overwrites[role] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=False, read_message_history=True
+            )
+        if bot_member is not None:
+            overwrites[bot_member] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True,
+                manage_channels=True, attach_files=True, embed_links=True,
+            )
+
+        category = discord.utils.get(guild.categories, name="🛡️・إدارة عقار الرياض")
+        if category is None:
+            category = await guild.create_category(
+                "🛡️・إدارة عقار الرياض",
+                overwrites=overwrites,
+                reason="إنشاء قسم لوحة إدارة البوت",
+            )
+        else:
+            await category.edit(
+                overwrites=overwrites,
+                reason="تأمين قسم لوحة إدارة البوت",
+            )
+
+        channel_id = int(config.get("admin_panel_channel_id", 0) or 0)
+        panel_channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(panel_channel, discord.TextChannel):
+            panel_channel = discord.utils.get(
+                guild.text_channels, name="🎛️・لوحة-إدارة-عقار"
+            )
+        if not isinstance(panel_channel, discord.TextChannel):
+            panel_channel = await guild.create_text_channel(
+                "🎛️・لوحة-إدارة-عقار",
+                category=category,
+                overwrites=overwrites,
+                reason="إنشاء لوحة إدارة البوت",
+            )
+        else:
+            await panel_channel.edit(
+                category=category,
+                overwrites=overwrites,
+                reason="تأمين لوحة إدارة البوت",
+            )
+
+        message_id = int(config.get("admin_panel_message_id", 0) or 0)
+        panel_message = None
+        if message_id:
+            try:
+                panel_message = await panel_channel.fetch_message(message_id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                panel_message = None
+        embed = discord.Embed(
+            title="🎛️ لوحة إدارة السيرفر",
+            description=(
+                "هذه لوحة خاصة بمالك السيرفر والإدارة.\n"
+                "🇬🇧 **إزالة رومات الإنجليزية:** يحذف قسم English Community الذي أنشأه البوت فقط.\n"
+                "🛡️ **حالة الحماية:** يعرض حالة الحماية والرد التلقائي.\n"
+                "⚙️ **تبديل الحماية:** تشغيل أو إيقاف كشف السبام والتايم آوت."
+            ),
+            colour=discord.Colour(0x7652D6),
+        )
+        embed.set_footer(text="AQAR RIYADH • SERVER CONTROL")
+        if panel_message:
+            await panel_message.edit(embed=embed, view=ServerBuildAdminPanelView(self.bot))
+        else:
+            panel_message = await panel_channel.send(
+                embed=embed, view=ServerBuildAdminPanelView(self.bot)
+            )
+        config["admin_panel_channel_id"] = panel_channel.id
+        config["admin_panel_message_id"] = panel_message.id
+        await self.bot.db.set_setting(guild.id, "server_build_config", config)
+        return panel_channel
+
+    async def apply_server_defaults(
+        self, guild: discord.Guild, template_key: str
+    ) -> dict:
+        """Attach onboarding, tickets, moderation, admin controls and bot access to /setup."""
+        result = {"problems": [], "bot_channels_updated": 0}
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict):
+            config = {}
+        config["join_questions_enabled"] = True
+        config.setdefault("english_channels_enabled", True)
+
+        welcome = guild.system_channel if isinstance(guild.system_channel, discord.TextChannel) else None
+        if welcome is None:
+            welcome_names = {
+                "الترحيب", "welcome", "ابدأ-هنا", "start-here", "ابدأ", "general",
+                "الدردشة العامة", "عام",
+            }
+            welcome = next(
+                (channel for channel in guild.text_channels if channel.name.casefold() in welcome_names),
+                None,
+            )
+        if welcome is not None:
+            config["welcome_channel_id"] = welcome.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+
+        try:
+            await self.ensure_join_language_spaces(guild, config)
+            result["onboarding"] = "تم تجهيز رتب اللغة وأسئلة الدخول"
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            result["problems"].append(f"تعذر تجهيز أسئلة الدخول: {str(exc)[:180]}")
+
+        await self.bot.db.set_setting(
+            guild.id,
+            "ticket_auto_reply_config",
+            {
+                "enabled": True,
+                "delay_seconds": 10,
+                "reply_text": (
+                    "وصلتنا رسالتك. لم يرد أحد من فريق الدعم خلال 10 ثوانٍ، "
+                    "لكن طلبك محفوظ وسيشاهده الفريق. أضف التفاصيل أو صورة للمشكلة."
+                ),
+            },
+        )
+        await self.bot.db.set_setting(
+            guild.id,
+            "server_security_config",
+            {
+                "enabled": True,
+                "window_seconds": 8,
+                "max_messages": 8,
+                "mention_limit": 6,
+                "timeouts": [60, 300, 3600, 86400],
+            },
+        )
+        result["security"] = "حماية السبام والتايم آوت مفعّلة"
+        result["ticket_auto_reply"] = "الرد التلقائي بعد 10 ثوانٍ"
+
+        try:
+            result["bot_channels_updated"] = await self._grant_bot_access_to_all_channels(guild)
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            result["problems"].append(f"تعذر تحديث صلاحيات بعض الرومات: {str(exc)[:180]}")
+
+        try:
+            panel = await self._ensure_build_admin_panel(guild)
+            result["admin_panel"] = panel.mention
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            result["problems"].append(f"تعذر إنشاء لوحة الإدارة: {str(exc)[:180]}")
+
+        member_perms = guild.me.guild_permissions if guild.me else discord.Permissions.none()
+        if not member_perms.moderate_members:
+            result["problems"].append(
+                "امنح البوت صلاحية Moderate Members حتى يستطيع تنفيذ التايم آوت."
+            )
+        if welcome is None:
+            result["problems"].append(
+                "حدد قناة ترحيب أو System Channel حتى تصل أسئلة الدخول للأعضاء الجدد."
+            )
+        result["systems"] = [
+            "أسئلة دخول تفاعلية",
+            "قنوات عربية وإنجليزية قابلة للإزالة من لوحة الإدارة",
+            "نظام تذاكر ورد بعد 10 ثوانٍ",
+            "حماية السبام والتايم آوت التدريجي",
+            "صلاحية البوت في الرومات",
+            "لوحة إدارة خاصة",
+        ]
+        return result
+
+    async def _enforce_server_security(self, message: discord.Message) -> None:
+        member = message.author
+        if not isinstance(member, discord.Member) or member.bot:
+            return
+        perms = member.guild_permissions
+        if member.id == message.guild.owner_id or any((
+            perms.administrator, perms.manage_guild, perms.manage_messages,
+            perms.moderate_members,
+        )):
+            return
+        config = await self.bot.db.get_setting(
+            message.guild.id, "server_security_config", {}
+        )
+        if not isinstance(config, dict) or not config.get("enabled", False):
+            return
+        try:
+            window_seconds = max(4, min(30, int(config.get("window_seconds", 8))))
+            max_messages = max(4, min(20, int(config.get("max_messages", 8))))
+            mention_limit = max(3, min(15, int(config.get("mention_limit", 6))))
+        except (TypeError, ValueError):
+            window_seconds, max_messages, mention_limit = 8, 8, 6
+
+        queue_key = (message.guild.id, member.id)
+        now = time.monotonic()
+        queue = self._message_bursts[queue_key]
+        queue.append(now)
+        while queue and now - queue[0] > window_seconds:
+            queue.popleft()
+        mention_count = len(message.mentions) + len(message.role_mentions)
+        mass_ping = "@everyone" in (message.content or "") or "@here" in (message.content or "")
+        if len(queue) < max_messages and mention_count < mention_limit and not mass_ping:
+            return
+        queue.clear()
+
+        try:
+            await message.delete()
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.warning(
+                "Could not remove spam message in guild %s channel %s",
+                message.guild.id, message.channel.id,
+            )
+
+        strike_key = f"server_security_strikes:{member.id}"
+        strike_data = await self.bot.db.get_setting(message.guild.id, strike_key, {})
+        if not isinstance(strike_data, dict):
+            strike_data = {}
+        last_at = float(strike_data.get("last_at", 0) or 0)
+        count = int(strike_data.get("count", 0) or 0)
+        if time.time() - last_at > 86400:
+            count = 0
+        count += 1
+        timeouts = config.get("timeouts", [60, 300, 3600, 86400])
+        if not isinstance(timeouts, list) or not timeouts:
+            timeouts = [60, 300, 3600, 86400]
+        timeout_seconds = int(timeouts[min(count - 1, len(timeouts) - 1)])
+        timeout_seconds = max(60, min(604800, timeout_seconds))
+        await self.bot.db.set_setting(
+            message.guild.id, strike_key,
+            {"count": count, "last_at": time.time()},
+        )
+
+        timed_out = False
+        try:
+            if not message.guild.me or not message.guild.me.guild_permissions.moderate_members:
+                raise discord.Forbidden(message, "Missing Moderate Members permission")
+            await member.timeout(
+                timedelta(seconds=timeout_seconds),
+                reason="AQAR server security: anti-spam / mention flood",
+            )
+            timed_out = True
+        except discord.Forbidden:
+            self.bot.logger.warning(
+                "Security timeout denied for member %s in guild %s",
+                member.id, message.guild.id,
+            )
+        except discord.HTTPException:
+            self.bot.logger.exception(
+                "Security timeout failed for member %s in guild %s",
+                member.id, message.guild.id,
+            )
+
+        duration_text = (
+            f"{timeout_seconds // 60} دقيقة"
+            if timeout_seconds < 3600
+            else f"{timeout_seconds // 3600} ساعة"
+        )
+        notice = (
+            f"{member.mention} تم حذف رسالة السبام. "
+            + (f"تم إعطاؤك Timeout لمدة {duration_text}." if timed_out
+               else "حُذفت الرسالة، لكن يلزم منح البوت صلاحية Moderate Members لتفعيل Timeout.")
+        )
+        try:
+            await message.channel.send(
+                notice,
+                delete_after=12,
+                allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+            )
+        except discord.HTTPException:
+            pass
+        await self._log(
+            message.guild,
+            f"🛡️ Security: {member.mention} | strike {count} | timeout {timeout_seconds}s",
+        )
+
     @staticmethod
     def _is_ticket_staff(member: discord.Member, config: dict | None = None) -> bool:
         permissions = member.guild_permissions
@@ -2442,29 +2846,7 @@ class GameCommunityCog(commands.Cog):
                 await message.channel.send(f"تعذر تجهيز REX: {str(exc)[:250]}")
             return
 
-        if not isinstance(message.author, discord.Member):
-            return
-        if message.author.guild_permissions.manage_messages or message.author.guild_permissions.administrator:
-            return
-        now = time.monotonic()
-        queue = self._message_bursts[message.author.id]
-        queue.append(now)
-        while queue and now - queue[0] > 8:
-            queue.popleft()
-        mention_count = len(message.mentions) + len(message.role_mentions)
-        if len(queue) >= 8 or mention_count >= 6:
-            try:
-                await message.delete()
-                await message.author.timeout(timedelta(seconds=60), reason="REX anti-spam / mention flood")
-                await message.channel.send(
-                    f"{message.author.mention} تم إيقاف السبام مؤقتاً. إذا كان هذا خطأ افتح تذكرة.",
-                    delete_after=8,
-                    allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)
-                )
-                await self._log(message.guild, f"🛡️ Anti-Spam: تم إعطاء مهلة 60 ثانية لـ {message.author.mention}.")
-            except (discord.Forbidden, discord.HTTPException):
-                pass
-            queue.clear()
+        await self._enforce_server_security(message)
 
     @commands.Cog.listener()
     async def on_message_delete(self, message: discord.Message):
