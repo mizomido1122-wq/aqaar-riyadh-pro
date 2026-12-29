@@ -549,7 +549,7 @@ class RexAddJoinQuestionsModal(discord.ui.Modal):
         if not isinstance(questions, list):
             questions = []
         questions = [str(item).strip() for item in questions if str(item).strip()][:5]
-        submitted = [str(field.value).strip() for field in self.fields]
+        submitted = [str(field.value or "").strip() for field in self.fields]
         submitted = [question for question in submitted if question]
         if not submitted:
             await interaction.response.send_message(
@@ -579,11 +579,9 @@ class RexAddJoinQuestionsModal(discord.ui.Modal):
         )
         note = f" تم تجاهل {duplicates} سؤال مكرر." if duplicates else ""
         await interaction.response.send_message(
-            f"✅ تمت إضافة **{len(added)}** سؤال/أسئلة. أصبح لديك **{len(questions)} من 5**.{note}
-"
+            f"✅ تمت إضافة **{len(added)}** سؤال/أسئلة. أصبح لديك **{len(questions)} من 5**.{note}\n"
             + summary
-            + "
-ستظهر أسئلتك نفسها للأعضاء الجدد، بدون أي أسئلة افتراضية.",
+            + "\nستظهر أسئلتك نفسها للأعضاء الجدد، بدون أي أسئلة افتراضية.",
             ephemeral=True,
         )
 
