@@ -947,7 +947,7 @@ async function createTicket(){
 async function previewWelcomeImage(){
  const file=$('welcomeImage').files[0],preview=$('welcomePreview');
  if(!file){preview.src='';preview.classList.add('hidden');return;}
- if(!/^image\\/(?:png|jpeg|webp|gif)$/i.test(file.type))throw new Error('اختر صورة PNG أو JPG أو WEBP أو GIF.');
+ if(!/^image\/(?:png|jpeg|webp|gif)$/i.test(file.type))throw new Error('اختر صورة PNG أو JPG أو WEBP أو GIF.');
  if(file.size>3*1024*1024)throw new Error('حجم صورة الترحيب يجب ألا يتجاوز 3 ميجابايت.');
  preview.src=await new Promise((resolve,reject)=>{
   const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('تعذرت قراءة الصورة.'));
