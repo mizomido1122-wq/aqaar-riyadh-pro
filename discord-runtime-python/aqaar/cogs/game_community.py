@@ -13,12 +13,30 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 REX = "REX"
 ROLE_NAMES = {
-    "member": "REX • Member",
-    "pvp": "REX • PvP",
-    "war": "REX • Warrior",
-    "moderator": "REX • Moderator",
-    "admin": "REX • Admin",
+    "owner": "👑・مالك",
+    "admin": "🛡️・إدارة",
+    "moderator": "🔨・مشرف",
+    "pvp": "⚔️・لاعب PvP",
+    "war": "🔥・محارب",
+    "member": "👤・عضو",
 }
+OLD_ROLE_NAMES = {
+    "admin": ["REX • Admin"], "moderator": ["REX • Moderator"],
+    "pvp": ["REX • PvP"], "war": ["REX • Warrior"], "member": ["REX • Member"],
+}
+CATEGORY_EMOJIS = {
+    "01 • START HERE":"🧭", "02 • COMMUNITY":"💬", "03 • SURVIVAL & WAR":"⚔️",
+    "04 • SUPPORT":"🎫", "05 • STAFF ONLY":"🛡️",
+}
+TEXT_EMOJIS = {
+    "welcome":"👋", "rules":"📜", "announcements":"📢", "server-guide":"🧭",
+    "general-chat":"💬", "introductions":"🙋", "media":"🖼️", "looking-for-team":"🤝",
+    "marketplace":"🛒", "survival-chat":"🌲", "pvp-arena-chat":"⚔️", "war-planning":"🗺️",
+    "war-results":"🏆", "alliances":"🛡️", "player-reports":"🚨",
+    "open-a-ticket":"🎫", "suggestions":"💡", "staff-chat":"🔒", "mod-log":"📋",
+    "join-leave-log":"📥",
+}
+VOICE_EMOJIS = {"general-voice":"🔊", "pvp-voice":"⚔️", "war-room":"🏰"}
 
 CHANNELS = {
     "start": {
@@ -76,6 +94,20 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
     draw = ImageDraw.Draw(image, "RGBA")
     unit = min(w, h)
 
+    # Premium metallic frames, corner filigree, glints and tiny star ornaments.
+    for inset, alpha, width in ((0.035, 175, 5), (0.065, 95, 3), (0.105, 45, 2)):
+        draw.rounded_rectangle(
+            (w*inset, h*inset, w*(1-inset), h*(1-inset)),
+            radius=int(unit*.055), outline=(255,190,76,alpha), width=max(1,int(unit*width/1024))
+        )
+    corner = max(18, int(unit*.075))
+    for x,y,sx,sy in ((0,0,1,1),(w,0,-1,1),(0,h,1,-1),(w,h,-1,-1)):
+        draw.line((x,y+sy*corner,x+sx*corner,y),fill=(164,112,255,230),width=max(2,unit//180))
+    for i in range(30):
+        sx=(i*137+43)%w
+        sy=(i*83+29)%h
+        r=max(2,unit//185)
+        draw.ellipse((sx-r,sy-r,sx+r,sy+r),fill=(210,185,255,145))
     # Subtle pixel grid, floating blocks and arena light beams.
     step = max(24, unit // 22)
     for x in range(0, w, step):
@@ -88,7 +120,7 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
         s = max(12, unit // (18 + i % 4))
         draw.rectangle((bx, by, bx + s, by + s), fill=(123, 75, 255, 28), outline=(183, 151, 255, 55), width=2)
 
-    # Angular arena crest.
+    # Angular arena crest, crowned in gold with crossed swords.
     cx, cy = w * .5, h * (.43 if player_name else .48)
     radius = unit * (.27 if player_name else .32)
     shield = [
@@ -106,6 +138,17 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
     )
     draw.line((cx - radius * .52, cy + radius * .42, cx + radius * .52, cy + radius * .42),
               fill=(255, 186, 70, 235), width=max(3, unit // 90))
+    draw.line((cx-radius*.48,cy-radius*.33,cx+radius*.48,cy+radius*.35),
+              fill=(255,190,76,245),width=max(3,unit//100))
+    draw.line((cx+radius*.48,cy-radius*.33,cx-radius*.48,cy+radius*.35),
+              fill=(255,190,76,245),width=max(3,unit//100))
+    crown = [(cx-radius*.34,cy-radius*.80),(cx-radius*.24,cy-radius*.98),
+             (cx-radius*.08,cy-radius*.84),(cx,cy-radius*1.06),
+             (cx+radius*.08,cy-radius*.84),(cx+radius*.24,cy-radius*.98),
+             (cx+radius*.34,cy-radius*.80)]
+    draw.polygon(crown,fill=(255,190,76,255),outline=(255,230,170,255))
+    draw.rectangle((cx-radius*.34,cy-radius*.80,cx+radius*.34,cy-radius*.71),
+                   fill=(183,112,32,255),outline=(255,220,140,255))
 
     title = "REX"
     title_font = _font(max(42, int(unit * (.22 if player_name else .30))))
@@ -154,8 +197,35 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
     return out.getvalue()
 
 
+def make_rex_gif(size=(900, 390), player_name: str | None = None,
+                 avatar: bytes | None = None, footer: str = "SURVIVAL  •  PvP  •  WARS") -> bytes:
+    """Build a compact looping REX animation locally with Pillow."""
+    base = Image.open(io.BytesIO(make_rex_art(size, player_name, avatar))).convert("RGB")
+    w, h = size
+    frames = []
+    for frame_no in range(8):
+        overlay = Image.new("RGBA", size, (0,0,0,0))
+        d = ImageDraw.Draw(overlay, "RGBA")
+        sweep_x = int(-w*.30 + w*1.55*frame_no/7)
+        d.polygon([(sweep_x,0),(sweep_x+w*.10,0),(sweep_x-w*.18,h),(sweep_x-w*.30,h)],
+                  fill=(170,122,255,30))
+        pulse = 110 + int(70*(0.5+0.5*__import__("math").sin(frame_no*.9)))
+        d.rounded_rectangle((w*.025,h*.055,w*.975,h*.945),radius=int(min(size)*.05),
+                            outline=(255,190,76,pulse),width=max(2,min(size)//180))
+        for i in range(12):
+            x=(i*113+frame_no*29)%w
+            y=(i*67+frame_no*17)%h
+            r=max(2,min(size)//210)
+            d.ellipse((x-r,y-r,x+r,y+r),fill=(226,207,255,185))
+        frames.append(Image.alpha_composite(base.convert("RGBA"),overlay).convert("RGB"))
+    output=io.BytesIO()
+    frames[0].save(output,format="GIF",save_all=True,append_images=frames[1:],
+                   duration=150,loop=0,optimize=True,disposal=2)
+    return output.getvalue()
+
+
 def make_welcome_art(member: discord.Member, avatar: bytes | None) -> bytes:
-    return make_rex_art((1200, 520), player_name=member.display_name, avatar=avatar)
+    return make_rex_gif((900, 390), player_name=member.display_name, avatar=avatar)
 
 
 class MinecraftRegistrationModal(discord.ui.Modal):
@@ -268,14 +338,31 @@ class TicketCloseView(discord.ui.View):
         await channel.send(f"تم إغلاق التذكرة بواسطة {interaction.user.mention}.")
 
 
+TICKET_REASONS = [
+    discord.SelectOption(label="بلاغ على لاعب", value="player_report", emoji="🚨", description="غش أو تخريب أو إساءة"),
+    discord.SelectOption(label="مشكلة تقنية", value="technical", emoji="🧰", description="مشكلة دخول أو خلل"),
+    discord.SelectOption(label="اعتراض على حظر", value="ban_appeal", emoji="⚖️", description="طلب مراجعة عقوبة"),
+    discord.SelectOption(label="طلب مساعدة", value="help", emoji="🛟", description="مساعدة في السيرفر"),
+    discord.SelectOption(label="اقتراح أو شكوى", value="suggestion", emoji="💡", description="تطوير أو شكوى"),
+    discord.SelectOption(label="سبب آخر", value="other", emoji="📝", description="موضوع آخر"),
+]
+
+
 class TicketPanelView(discord.ui.View):
     def __init__(self, bot):
         super().__init__(timeout=None)
         self.bot = bot
+        self.add_item(TicketReasonSelect(bot))
 
-    @discord.ui.button(label="فتح تذكرة دعم", style=discord.ButtonStyle.primary,
-                       emoji="🎫", custom_id="rex:ticket:open")
-    async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+
+class TicketReasonSelect(discord.ui.Select):
+    def __init__(self, bot):
+        super().__init__(placeholder="🎫 اختر سبب فتح التذكرة...",
+                         min_values=1, max_values=1, options=TICKET_REASONS,
+                         custom_id="rex:ticket:reason")
+        self.bot = bot
+
+    async def callback(self, interaction: discord.Interaction):
         guild = interaction.guild
         if guild is None:
             await interaction.response.send_message("افتح التذكرة من داخل سيرفر REX.", ephemeral=True)
@@ -283,41 +370,97 @@ class TicketPanelView(discord.ui.View):
         config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
         category = guild.get_channel(int(config.get("ticket_category_id", 0)))
         if not isinstance(category, discord.CategoryChannel):
-            await interaction.response.send_message("قسم التذاكر غير جاهز. اطلب من الإدارة تشغيل إعداد REX.", ephemeral=True)
+            await interaction.response.send_message("قسم التذاكر غير جاهز. أعد تشغيل إعداد REX.", ephemeral=True)
             return
         existing = discord.utils.find(
-            lambda c: isinstance(c, discord.TextChannel) and c.topic == f"rex-ticket:{interaction.user.id}",
+            lambda ch: isinstance(ch, discord.TextChannel) and ch.topic and
+            (ch.topic == f"rex-ticket:{interaction.user.id}" or
+             ch.topic.startswith(f"rex-ticket:{interaction.user.id}:")),
             category.text_channels
         )
         if existing:
-            await interaction.response.send_message(f"عندك تذكرة مفتوحة: {existing.mention}", ephemeral=True)
+            await interaction.response.send_message(f"عندك تذكرة مفتوحة بالفعل: {existing.mention}", ephemeral=True)
             return
-        member_role = guild.get_role(int(config.get("member_role_id", 0)))
-        mod_role = guild.get_role(int(config.get("moderator_role_id", 0)))
-        admin_role = guild.get_role(int(config.get("admin_role_id", 0)))
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        reason = self.values[0]
+        labels = {option.value: option.label for option in TICKET_REASONS}
+        slugs = {"player_report":"player-report","technical":"technical","ban_appeal":"ban-appeal",
+                 "help":"help","suggestion":"suggestion","other":"other"}
+        roles = [guild.get_role(int(config.get(key, 0))) for key in
+                 ("owner_role_id","admin_role_id","moderator_role_id") if config.get(key)]
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True),
+            interaction.user: discord.PermissionOverwrite(view_channel=True,send_messages=True,
+                                                           read_message_history=True,attach_files=True),
         }
-        for role in (mod_role, admin_role):
+        for role in roles:
             if role:
-                overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                overwrites[role] = discord.PermissionOverwrite(view_channel=True,send_messages=True,
+                                                                 read_message_history=True)
         if guild.me:
-            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True)
+            overwrites[guild.me] = discord.PermissionOverwrite(view_channel=True,send_messages=True,
+                                                                 manage_channels=True,read_message_history=True)
         try:
             channel = await guild.create_text_channel(
-                f"ticket-{interaction.user.id}", category=category, topic=f"rex-ticket:{interaction.user.id}",
-                overwrites=overwrites, reason="REX support ticket"
+                f"🎫・ticket-{slugs.get(reason,'other')}-{interaction.user.name}"[:95],
+                category=category, topic=f"rex-ticket:{interaction.user.id}:{reason}",
+                overwrites=overwrites, reason=f"REX ticket: {reason}"
             )
             embed = discord.Embed(
-                title="🎫 تذكرة دعم REX",
-                description=f"أهلاً {interaction.user.mention}. اكتب مشكلتك بالتفصيل، وسيرد عليك فريق الإدارة.",
+                title=f"🎫 REX | {labels.get(reason,'تذكرة دعم')}",
+                description=(f"أهلاً {interaction.user.mention}. سبب التذكرة: **{labels.get(reason,'سبب آخر')}**.\n"
+                             "اكتب التفاصيل وأرفق الأدلة إن وجدت. سيرد عليك فريق الإدارة."),
                 colour=discord.Colour(0x7652D6)
             )
-            await channel.send(embed=embed, view=TicketCloseView(self.bot))
-            await interaction.response.send_message(f"تم فتح تذكرتك: {channel.mention}", ephemeral=True)
+            embed.set_footer(text="REX SUPPORT • PRIVATE TICKET")
+            embed.set_image(url="attachment://rex-ticket.gif")
+            await channel.send(
+                content=f"🛡️ {interaction.user.mention} | فريق دعم REX",
+                embed=embed,
+                file=discord.File(io.BytesIO(make_rex_gif((900,390),footer="REX SUPPORT • PRIVATE TICKET")),
+                                  filename="rex-ticket.gif"),
+                view=TicketCloseView(self.bot),
+                allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
+            )
+            await interaction.followup.send(f"✅ تم فتح تذكرتك: {channel.mention}",ephemeral=True)
         except discord.Forbidden:
-            await interaction.response.send_message("البوت يحتاج Manage Channels لإنشاء التذاكر.", ephemeral=True)
+            await interaction.followup.send("البوت يحتاج Manage Channels لإنشاء التذكرة.",ephemeral=True)
+        except discord.HTTPException as exc:
+            await interaction.followup.send(f"تعذر إنشاء التذكرة: {str(exc)[:250]}",ephemeral=True)
+
+
+class TicketCloseView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(label="إغلاق التذكرة",style=discord.ButtonStyle.danger,
+                       emoji="🗄️",custom_id="rex:ticket:close")
+    async def close_ticket(self,interaction:discord.Interaction,button:discord.ui.Button):
+        channel=interaction.channel
+        if not isinstance(channel,discord.TextChannel) or not channel.topic or not channel.topic.startswith("rex-ticket:"):
+            await interaction.response.send_message("هذه ليست تذكرة REX.",ephemeral=True)
+            return
+        config=await self.bot.db.get_setting(interaction.guild_id,"rex_setup_config") or {}
+        staff_ids=[config.get("owner_role_id"),config.get("admin_role_id"),config.get("moderator_role_id")]
+        member=interaction.user if isinstance(interaction.user,discord.Member) else None
+        is_staff=bool(member and (member.guild_permissions.manage_guild or member.guild_permissions.administrator or
+            any(role and any(r.id==int(role) for r in member.roles) for role in staff_ids if role)))
+        try:
+            owner_id=int(channel.topic.split(":")[1])
+        except (ValueError,IndexError):
+            owner_id=0
+        if interaction.user.id!=owner_id and not is_staff:
+            await interaction.response.send_message("إغلاق التذكرة لصاحبها أو الإدارة فقط.",ephemeral=True)
+            return
+        owner=interaction.guild.get_member(owner_id)
+        overwrites=dict(channel.overwrites)
+        if owner:
+            overwrites[owner]=discord.PermissionOverwrite(view_channel=False,send_messages=False)
+        await channel.edit(name=f"🗄️・closed-{channel.name}"[:95],overwrites=overwrites,
+                           reason=f"REX ticket closed by {interaction.user}")
+        await interaction.response.send_message("تم إغلاق التذكرة وأرشفتها دون حذف المحادثة.",ephemeral=True)
+        await channel.send(f"🗄️ تم إغلاق التذكرة بواسطة {interaction.user.mention}.")
 
 
 class GameCommunityCog(commands.Cog):
@@ -344,38 +487,71 @@ class GameCommunityCog(commands.Cog):
         name = ROLE_NAMES[key]
         role = discord.utils.get(guild.roles, name=name)
         if role is None:
+            for old_name in OLD_ROLE_NAMES.get(key, []):
+                role = discord.utils.get(guild.roles, name=old_name)
+                if role:
+                    break
+        if role is None:
             role = await guild.create_role(
                 name=name, colour=discord.Colour(colour),
                 permissions=permissions or discord.Permissions.none(),
-                hoist=key in {"admin", "moderator", "pvp", "war"},
+                hoist=key in {"owner","admin","moderator","pvp","war"},
                 reason="REX Minecraft community setup"
+            )
+        else:
+            await role.edit(
+                name=name, colour=discord.Colour(colour),
+                permissions=permissions or discord.Permissions.none(),
+                hoist=key in {"owner","admin","moderator","pvp","war"},
+                reason="REX separate role setup"
             )
         return role
 
     async def _ensure_category(self, guild: discord.Guild, name: str, overwrites):
-        category = discord.utils.get(guild.categories, name=name)
+        label = f"{CATEGORY_EMOJIS.get(name,'📁')}・{name}"
+        category = discord.utils.get(guild.categories,name=label) or discord.utils.get(guild.categories,name=name)
         if category is None:
-            category = await guild.create_category(name, overwrites=overwrites, reason="REX server setup")
+            category = await guild.create_category(label,overwrites=overwrites,reason="REX server setup")
+        else:
+            await category.edit(name=label,overwrites=overwrites,reason="REX decorated categories and permissions")
         return category
 
     async def _ensure_text(self, guild, category, name, slowmode=0):
-        channel = discord.utils.get(guild.text_channels, name=name)
+        label = f"{TEXT_EMOJIS.get(name,'🎮')}・{name}"
+        channel = discord.utils.get(guild.text_channels,name=label) or discord.utils.get(guild.text_channels,name=name)
         created = False
         if channel is None:
             channel = await guild.create_text_channel(
-                name, category=category, overwrites=category.overwrites,
-                slowmode_delay=slowmode, reason="REX server setup"
+                label,category=category,overwrites=category.overwrites,
+                slowmode_delay=slowmode,reason="REX server setup"
             )
             created = True
-        return channel, created
+        else:
+            changes={}
+            if channel.name != label:
+                changes["name"]=label
+            if channel.category_id != category.id:
+                changes["category"]=category
+                changes["sync_permissions"]=True
+            if changes:
+                await channel.edit(reason="REX decorated channel layout",**changes)
+        return channel,created
 
     async def _ensure_voice(self, guild, category, name):
-        channel = discord.utils.get(guild.voice_channels, name=name)
+        label=f"{VOICE_EMOJIS.get(name,'🔊')}・{name}"
+        channel=discord.utils.get(guild.voice_channels,name=label) or discord.utils.get(guild.voice_channels,name=name)
         if channel is None:
-            channel = await guild.create_voice_channel(
-                name, category=category, overwrites=category.overwrites,
-                reason="REX server setup"
-            )
+            channel=await guild.create_voice_channel(label,category=category,overwrites=category.overwrites,
+                                                      reason="REX server setup")
+        else:
+            changes={}
+            if channel.name != label:
+                changes["name"]=label
+            if channel.category_id != category.id:
+                changes["category"]=category
+                changes["sync_permissions"]=True
+            if changes:
+                await channel.edit(reason="REX decorated voice channel layout",**changes)
         return channel
 
     async def setup_rex(self, guild: discord.Guild, announce_channel: discord.abc.Messageable | None = None):
@@ -385,27 +561,39 @@ class GameCommunityCog(commands.Cog):
         if missing:
             raise PermissionError("البوت يحتاج هذه الصلاحيات: " + ", ".join(missing))
 
-        member_role = await self._ensure_role(guild, "member", 0x7B65D8)
-        pvp_role = await self._ensure_role(guild, "pvp", 0xD94B55)
-        war_role = await self._ensure_role(guild, "war", 0xE29B39)
+        owner_role = await self._ensure_role(guild, "owner", 0xF4B942)
+        admin_role = await self._ensure_role(
+            guild, "admin", 0xA77BFF,
+            discord.Permissions(manage_messages=True, manage_channels=True, manage_roles=True,
+                                moderate_members=True, view_audit_log=True)
+        )
         moderator_role = await self._ensure_role(
             guild, "moderator", 0x42A58B,
             discord.Permissions(manage_messages=True, moderate_members=True, view_audit_log=True)
         )
-        admin_role = await self._ensure_role(
-            guild, "admin", 0xA77BFF,
-            discord.Permissions(manage_messages=True, manage_channels=True, manage_roles=True, moderate_members=True)
-        )
+        pvp_role = await self._ensure_role(guild, "pvp", 0xD94B55)
+        war_role = await self._ensure_role(guild, "war", 0xE29B39)
+        member_role = await self._ensure_role(guild, "member", 0x7B65D8)
+        owner_member = guild.get_member(guild.owner_id)
+        if owner_member is None:
+            try:
+                owner_member = await guild.fetch_member(guild.owner_id)
+            except discord.HTTPException:
+                owner_member = None
+        if owner_member and owner_role not in owner_member.roles:
+            await owner_member.add_roles(owner_role, reason="REX actual server owner role")
 
         everyone = guild.default_role
         bot_member = guild.me
         public = {
             everyone: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+            owner_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
             moderator_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
             admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
         }
         staff = {
             everyone: discord.PermissionOverwrite(view_channel=False),
+            owner_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
             moderator_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
             admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
         }
@@ -417,6 +605,7 @@ class GameCommunityCog(commands.Cog):
             member_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
             moderator_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
             admin_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
+            owner_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, connect=True, speak=True),
         }
         if bot_member:
             member_only[bot_member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True, connect=True, speak=True)
@@ -480,6 +669,7 @@ class GameCommunityCog(commands.Cog):
                              reason="REX server branding")
 
         config = {
+            "owner_role_id": owner_role.id,
             "member_role_id": member_role.id, "pvp_role_id": pvp_role.id, "war_role_id": war_role.id,
             "moderator_role_id": moderator_role.id, "admin_role_id": admin_role.id,
             "welcome_channel_id": channel_map["welcome"].id,
@@ -488,8 +678,44 @@ class GameCommunityCog(commands.Cog):
             "join_log_channel_id": channel_map["join-leave-log"].id,
             "ticket_panel_channel_id": channel_map["open-a-ticket"].id,
         }
+        old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
-        await self.bot.add_view(MinecraftRegistrationView(self.bot, guild.id))
+        self.bot.add_view(MinecraftRegistrationView(self.bot, guild.id))
+
+        ticket_channel = channel_map["open-a-ticket"]
+        ticket_embed = discord.Embed(
+            title="🎫 REX | مركز التذاكر",
+            description=("اختر سبب فتح التذكرة من القائمة.\n"
+                         "🚨 بلاغ لاعب  •  🧰 مشكلة تقنية  •  ⚖️ اعتراض على حظر\n"
+                         "🛟 مساعدة  •  💡 اقتراح أو شكوى  •  📝 سبب آخر"),
+            colour=discord.Colour(0x7652D6)
+        )
+        ticket_embed.set_image(url="attachment://rex-ticket-panel.gif")
+        ticket_panel_id = None
+        try:
+            old_panel = None
+            if old_config.get("ticket_panel_message_id"):
+                try:
+                    old_panel = await ticket_channel.fetch_message(int(old_config["ticket_panel_message_id"]))
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
+                    old_panel = None
+            ticket_file = discord.File(
+                io.BytesIO(make_rex_gif((900,390),footer="REX SUPPORT • CHOOSE A REASON")),
+                filename="rex-ticket-panel.gif"
+            )
+            if old_panel:
+                await old_panel.edit(embed=ticket_embed,attachments=[],file=ticket_file,view=TicketPanelView(self.bot))
+                ticket_panel_id = old_panel.id
+            else:
+                panel_message = await ticket_channel.send(
+                    embed=ticket_embed,file=ticket_file,view=TicketPanelView(self.bot)
+                )
+                ticket_panel_id = panel_message.id
+        except discord.HTTPException:
+            self.bot.logger.exception("Could not publish REX ticket reason panel")
+        if ticket_panel_id:
+            config["ticket_panel_message_id"] = ticket_panel_id
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
 
         welcome = channel_map["welcome"]
         try:
@@ -499,10 +725,10 @@ class GameCommunityCog(commands.Cog):
                             "سجّل اسمك داخل اللعبة واختر أسلوبك لفتح قنوات المجتمع.",
                 colour=discord.Colour(0x7652D6)
             )
-            panel.set_image(url="attachment://rex-banner.png")
+            panel.set_image(url="attachment://rex-banner.gif")
             await welcome.send(
                 embed=panel,
-                file=discord.File(io.BytesIO(make_rex_art((1200, 420))), filename="rex-banner.png"),
+                file=discord.File(io.BytesIO(make_rex_gif((900, 390))), filename="rex-banner.gif"),
                 view=MinecraftRegistrationView(self.bot, guild.id)
             )
         except discord.HTTPException:
@@ -555,11 +781,11 @@ class GameCommunityCog(commands.Cog):
                 description=f"{member.mention} دخل مجتمع Minecraft. اضغط **ابدأ التسجيل** وأجب عن الأسئلة لفتح القنوات.",
                 colour=discord.Colour(0x7652D6)
             )
-            card.set_image(url="attachment://rex-welcome.png")
+            card.set_image(url="attachment://rex-welcome.gif")
             try:
                 await welcome.send(
                     embed=card,
-                    file=discord.File(io.BytesIO(make_welcome_art(member, avatar)), filename="rex-welcome.png"),
+                    file=discord.File(io.BytesIO(make_welcome_art(member, avatar)), filename="rex-welcome.gif"),
                     view=MinecraftRegistrationView(self.bot, member.guild.id),
                     allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)
                 )
