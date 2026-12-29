@@ -1046,6 +1046,24 @@ class GameCommunityCog(commands.Cog):
                         if "TicketPanelView" in line or "open_ticket" in line or "close" in line.casefold():
                             snippet = "\n".join(f"{j+1}: {lines[j]}" for j in range(max(0,i-4),min(len(lines),i+18)))
                             self.bot.logger.warning("AQAR_SETUP_TICKET_CONTEXT %s", snippet.replace("\n", " | "))
+            views_path = cogs_dir.parent / "views.py"
+            if views_path.exists():
+                views_source = views_path.read_text(encoding="utf-8")
+                views_tree = ast.parse(views_source)
+                views_lines = views_source.splitlines()
+                for node in ast.walk(views_tree):
+                    if isinstance(node, ast.ClassDef) and (
+                        "ticket" in node.name.casefold() or "close" in node.name.casefold()
+                    ):
+                        start = max(1, node.lineno)
+                        end = min(len(views_lines), getattr(node, "end_lineno", node.lineno))
+                        snippet = "\n".join(f"{i}: {views_lines[i-1]}" for i in range(start, end+1))
+                        for part_index in range(0, len(snippet), 2400):
+                            self.bot.logger.warning(
+                                "AQAR_TICKET_VIEW %s part %s: %s",
+                                node.name, part_index // 2400 + 1,
+                                snippet[part_index:part_index+2400].replace("\n", " | "),
+                            )
         except Exception:
             self.bot.logger.exception("AQAR ticket source inspection failed")
         self.bot.add_view(TicketPanelView(self.bot))
