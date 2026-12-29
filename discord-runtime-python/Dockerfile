@@ -1,0 +1,19 @@
+FROM python:3.12-slim AS unpack
+WORKDIR /tmp/unpack
+COPY payload /tmp/payload
+RUN cat /tmp/payload/part-*.b64 | base64 -d > /tmp/bot.tar.gz \
+    && mkdir -p /app \
+    && tar -xzf /tmp/bot.tar.gz -C /app
+
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8080 \
+    DATABASE_PATH=/data/aqaar.sqlite3
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=unpack /app/ /app/
+RUN pip install --no-cache-dir -r requirements.txt
+EXPOSE 8080
+CMD ["python", "main.py"]
