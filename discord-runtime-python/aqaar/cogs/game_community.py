@@ -3790,12 +3790,9 @@ class GameCommunityCog(commands.Cog):
         if guild is None:
             await interaction.response.send_message("هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True)
             return
-        actor_permissions = getattr(interaction.user, "guild_permissions", None)
-        if actor_permissions is None or not (
-            actor_permissions.administrator or actor_permissions.manage_channels
-        ):
+        if interaction.user.id != guild.owner_id:
             await interaction.response.send_message(
-                "تحتاج صلاحية إدارة القنوات لتجهيز أقسام ماينكرافت.", ephemeral=True
+                "تجهيز مجتمع Minecraft متاح لمالك السيرفر الأصلي فقط.", ephemeral=True
             )
             return
         if guild.me is None or not guild.me.guild_permissions.manage_channels:
