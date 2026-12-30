@@ -1498,6 +1498,7 @@ class GameCommunityCog(commands.Cog):
         self._bot_banner_updated = False
         self._pending_ticket_replies: dict[int, asyncio.Task] = {}
         self._icon_restore_checked: set[int] = set()
+        self._minecraft_post_cooldowns: dict[int, float] = {}
 
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
@@ -3362,6 +3363,21 @@ class GameCommunityCog(commands.Cog):
         if message.author.bot or not message.guild:
             return
         await self._handle_ticket_auto_reply(message)
+        minecraft_config = await self.bot.db.get_setting(
+            message.guild.id, "minecraft_hub_config", {}
+        )
+        post_channel_id = int(
+            minecraft_config.get("server_posts_channel_id", 0) or 0
+        ) if isinstance(minecraft_config, dict) else 0
+        if post_channel_id and message.channel.id == post_channel_id:
+            try:
+                await message.add_reaction("👍")
+                await message.add_reaction("🔥")
+            except discord.HTTPException:
+                self.bot.logger.exception(
+                    "Could not add support reactions to Minecraft post in guild %s",
+                    message.guild.id,
+                )
         text = message.content.strip().casefold()
         if text in {"stay breaks", "staybreaks", "stay_breaks", "ستاى بريكس",
                     "سوي سيرفر ماينكرافت", "سوي سيرفر ماينكرافت بس", "setup rex"}:
@@ -3381,6 +3397,310 @@ class GameCommunityCog(commands.Cog):
         if message.guild and message.author and not message.author.bot:
             content = (message.content or "[رسالة بدون نص]")[:300]
             await self._log(message.guild, f"🧾 حذف رسالة من **{message.author}** في {message.channel.mention}: {discord.utils.escape_markdown(content)}")
+
+
+    @app_commands.command(
+        name="minecraft-setup",
+        description="إنشاء أقسام وقنوات مجتمع ماينكرافت في هذا السيرفر",
+    )
+    @app_commands.guild_only()
+    async def minecraft_setup_command(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message(
+                "هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True
+            )
+            return
+        actor_permissions = getattr(interaction.user, "guild_permissions", None)
+        if actor_permissions is None or not (
+            actor_permissions.administrator or actor_permissions.manage_channels
+        ):
+            await interaction.response.send_message(
+                "تحتاج صلاحية إدارة القنوات لتجهيز أقسام ماينكرافت.",
+                ephemeral=True,
+            )
+            return
+        bot_member = guild.me
+        if bot_member is None or not bot_member.guild_permissions.manage_channels:
+            await interaction.response.send_message(
+                "امنح البوت صلاحية Manage Channels ثم أعد المحاولة.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        layout = [
+            (
+                "📌・البداية",
+                [
+                    ("announcements", "إعلانات-ماينكرافت", "text", "تنبيهات وأخبار مجتمع ماينكرافت."),
+                    ("rules", "القوانين", "text", "قوانين مجتمع ماينكرافت."),
+                    ("server_info", "معلومات-السيرفر", "text", "معلومات وروابط مجتمع ماينكرافت."),
+                ],
+            ),
+            (
+                "💬・مجتمع-ماينكرافت",
+                [
+                    ("chat", "دردشة-ماينكرافت", "text", "دردشة عامة عن Minecraft."),
+                    ("looking_for_players", "ابحث-عن-لاعبين", "text", "ابحث عن لاعبين وفريق للعب."),
+                    ("screenshots", "صور-وفيديو", "text", "شارك لقطاتك ومقاطعك من Minecraft."),
+                    ("builds", "البناء-والتصاميم", "text", "اعرض مبانيك وتصاميمك."),
+                    ("suggestions", "اقتراحات", "text", "اقتراحات تطوير المجتمع."),
+                    ("help", "الدعم-والمساعدة", "text", "مساعدة تقنية وأسئلة Minecraft."),
+                ],
+            ),
+            (
+                "⛏️・أنماط-ماينكرافت",
+                [
+                    ("java", "java-edition", "text", "نقاشات Minecraft Java Edition."),
+                    ("bedrock", "bedrock-edition", "text", "نقاشات Minecraft Bedrock Edition."),
+                    ("mods", "مودات-ومودباكات", "text", "Mods وModpacks والتوافق بينها."),
+                    ("survival", "survival", "text", "نمط Survival والتحديات."),
+                    ("creative", "creative", "text", "نمط Creative والبناء."),
+                    ("skyblock", "skyblock", "text", "SkyBlock والجزر والتحديات."),
+                    ("pvp", "pvp-والقتال", "text", "PvP والساحات والقتال."),
+                    ("redstone", "ريدستون", "text", "Redstone والآلات والأتمتة."),
+                    ("seeds", "seeds-والعوالم", "text", "Seeds والعوالم والاستكشاف."),
+                ],
+            ),
+            (
+                "📣・نشر-السيرفرات",
+                [
+                    ("server_posts", "بوست-سيرفرات", "text", "انشر إعلان سيرفر Minecraft ودع الأعضاء يدعمونه بالتفاعل."),
+                    ("server_reviews", "تجارب-السيرفرات", "text", "تقييمات وتجارب اللاعبين مع السيرفرات."),
+                ],
+            ),
+            (
+                "🔊・الرومات-الصوتية",
+                [
+                    ("voice_1", "لعب-جماعي-1", "voice", ""),
+                    ("voice_2", "لعب-جماعي-2", "voice", ""),
+                    ("voice_help", "مساعدة-صوتية", "voice", ""),
+                ],
+            ),
+        ]
+
+        config = await self.bot.db.get_setting(
+            guild.id, "minecraft_hub_config", {}
+        )
+        if not isinstance(config, dict):
+            config = {}
+        channel_ids = dict(config.get("channels", {}))
+        categories_created = 0
+        channels_created = 0
+        channels_reused = 0
+        problems = []
+
+        for category_name, channel_specs in layout:
+            category = discord.utils.get(guild.categories, name=category_name)
+            if category is None:
+                try:
+                    category = await guild.create_category(
+                        category_name,
+                        reason="إعداد مجتمع ماينكرافت بواسطة عقار الرياض",
+                    )
+                    categories_created += 1
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    problems.append(f"تعذر إنشاء القسم {category_name}: {str(exc)[:100]}")
+                    continue
+
+            for key, channel_name, channel_type, topic in channel_specs:
+                existing = guild.get_channel(int(channel_ids.get(key, 0) or 0))
+                expected_class = (
+                    discord.VoiceChannel if channel_type == "voice"
+                    else discord.TextChannel
+                )
+                if not isinstance(existing, expected_class) or existing.category_id != category.id:
+                    candidates = (
+                        category.voice_channels if channel_type == "voice"
+                        else category.text_channels
+                    )
+                    existing = discord.utils.get(candidates, name=channel_name)
+
+                if existing is not None:
+                    channels_reused += 1
+                    channel_ids[key] = existing.id
+                    continue
+
+                try:
+                    if channel_type == "voice":
+                        created = await guild.create_voice_channel(
+                            channel_name,
+                            category=category,
+                            reason="إنشاء رومات لعب ماينكرافت",
+                        )
+                    else:
+                        created = await guild.create_text_channel(
+                            channel_name,
+                            category=category,
+                            topic=topic[:1024],
+                            reason="إنشاء قناة مجتمع ماينكرافت",
+                        )
+                    channel_ids[key] = created.id
+                    channels_created += 1
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    problems.append(f"تعذر إنشاء #{channel_name}: {str(exc)[:100]}")
+
+        posts_channel_id = int(channel_ids.get("server_posts", 0) or 0)
+        posts_channel = guild.get_channel(posts_channel_id) if posts_channel_id else None
+        if isinstance(posts_channel, discord.TextChannel) and not config.get("server_posts_guide_id"):
+            guide = discord.Embed(
+                title="📣 لوحة نشر سيرفرات Minecraft",
+                description=(
+                    "هنا تقدر تنشر سيرفرك وتعرّف اللاعبين عليه.\n"
+                    "استخدم الأمر /minecraft-post لنشر إعلان مرتب، أو اكتب إعلانك هنا مباشرة.\n\n"
+                    "كل منشور يحصل على تفاعلات دعم 👍 و🔥، ويقدر الأعضاء يردون ويسألون عن السيرفر."
+                ),
+                colour=discord.Colour(0x3BA55D),
+            )
+            guide.add_field(
+                name="المعلومات المطلوبة",
+                value="اسم السيرفر • عنوان IP والمنفذ • الإصدار • Java أو Bedrock • وصف مختصر",
+                inline=False,
+            )
+            try:
+                guide_message = await posts_channel.send(
+                    embed=guide,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                config["server_posts_guide_id"] = guide_message.id
+                try:
+                    await guide_message.pin(reason="دليل نشر سيرفرات Minecraft")
+                except discord.HTTPException:
+                    pass
+            except discord.HTTPException as exc:
+                problems.append(f"تعذر نشر دليل بوستات السيرفرات: {str(exc)[:100]}")
+
+        config["channels"] = channel_ids
+        config["server_posts_channel_id"] = posts_channel_id
+        config["enabled"] = True
+        await self.bot.db.set_setting(guild.id, "minecraft_hub_config", config)
+
+        result = (
+            "✅ **تم تجهيز مجتمع ماينكرافت في هذا السيرفر.**\n"
+            f"الأقسام الجديدة: **{categories_created}**\n"
+            f"القنوات الجديدة: **{channels_created}**\n"
+            f"القنوات الموجودة التي تم الإبقاء عليها: **{channels_reused}**\n"
+            "روم بوست السيرفرات جاهز، والبوت يضيف تفاعلات الدعم تلقائيًا."
+        )
+        if problems:
+            result += "\n\n**ملاحظات:**\n" + "\n".join(f"• {item}" for item in problems[:8])
+        await interaction.followup.send(result, ephemeral=True)
+
+    @app_commands.command(
+        name="minecraft-post",
+        description="نشر إعلان منظم لسيرفر Minecraft في روم البوستات",
+    )
+    @app_commands.guild_only()
+    @app_commands.choices(
+        platform=[
+            app_commands.Choice(name="Java", value="Java"),
+            app_commands.Choice(name="Bedrock", value="Bedrock"),
+            app_commands.Choice(name="Java + Bedrock", value="Java + Bedrock"),
+        ]
+    )
+    @app_commands.describe(
+        server_name="اسم سيرفر Minecraft",
+        address="عنوان IP أو الدومين والمنفذ",
+        version="إصدار Minecraft",
+        platform="نوع السيرفر",
+        description="وصف السيرفر وما يميّزه",
+        link="رابط الموقع أو Discord اختياري",
+    )
+    async def minecraft_post_command(
+        self,
+        interaction: discord.Interaction,
+        server_name: str,
+        address: str,
+        version: str,
+        platform: app_commands.Choice[str],
+        description: str,
+        link: str | None = None,
+    ):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message(
+                "هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True
+            )
+            return
+        config = await self.bot.db.get_setting(
+            guild.id, "minecraft_hub_config", {}
+        )
+        if not isinstance(config, dict) or not config.get("enabled"):
+            await interaction.response.send_message(
+                "جهّز قنوات ماينكرافت أولاً باستخدام /minecraft-setup.",
+                ephemeral=True,
+            )
+            return
+        channel = guild.get_channel(
+            int(config.get("server_posts_channel_id", 0) or 0)
+        )
+        if not isinstance(channel, discord.TextChannel):
+            await interaction.response.send_message(
+                "روم بوست السيرفرات غير موجود. أعد تشغيل /minecraft-setup.",
+                ephemeral=True,
+            )
+            return
+
+        now = time.monotonic()
+        last_post = self._minecraft_post_cooldowns.get(interaction.user.id, 0.0)
+        if now - last_post < 600:
+            remaining = int(600 - (now - last_post))
+            await interaction.response.send_message(
+                f"تقدر تنشر إعلانًا جديدًا بعد {remaining // 60} دقيقة تقريبًا.",
+                ephemeral=True,
+            )
+            return
+        clean_name = discord.utils.escape_mentions(server_name.strip()[:80])
+        clean_address = discord.utils.escape_mentions(address.strip()[:120])
+        clean_description = discord.utils.escape_mentions(description.strip()[:900])
+        if not clean_name or not clean_address or not clean_description:
+            await interaction.response.send_message(
+                "اكتب اسم السيرفر والعنوان والوصف بشكل صحيح.",
+                ephemeral=True,
+            )
+            return
+        if link and len(link) > 300:
+            await interaction.response.send_message(
+                "الرابط طويل جدًا.", ephemeral=True
+            )
+            return
+
+        embed = discord.Embed(
+            title=f"🟩 {clean_name}",
+            description=clean_description,
+            colour=discord.Colour(0x3BA55D),
+        )
+        embed.add_field(name="عنوان السيرفر", value=f"IP: {clean_address}", inline=False)
+        embed.add_field(name="الإصدار", value=version.strip()[:32], inline=True)
+        embed.add_field(name="المنصة", value=platform.value, inline=True)
+        embed.add_field(name="صاحب الإعلان", value=interaction.user.mention, inline=False)
+        if link:
+            safe_link = link.strip()
+            if safe_link.startswith(("https://", "http://")):
+                embed.add_field(name="رابط إضافي", value=safe_link[:300], inline=False)
+            else:
+                await interaction.response.send_message(
+                    "الرابط الإضافي لازم يبدأ بـ https:// أو http://.",
+                    ephemeral=True,
+                )
+                return
+        embed.set_footer(text="ادعم السيرفر بتفاعل 👍 أو 🔥 • عقار الرياض")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        post = await channel.send(
+            embed=embed,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        try:
+            await post.add_reaction("👍")
+            await post.add_reaction("🔥")
+        except discord.HTTPException:
+            self.bot.logger.exception("Could not add support reactions to Minecraft server post")
+        self._minecraft_post_cooldowns[interaction.user.id] = now
+        await interaction.followup.send(
+            f"✅ تم نشر إعلان {clean_name} في {channel.mention}.\n{post.jump_url}",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="setup_rex", description="معاينة بناء سيرفر REX قبل التأكيد")
     @app_commands.guild_only()
