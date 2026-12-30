@@ -755,19 +755,29 @@ async function initializeOwnerSession(){
   showApp();
   status('تم التحقق من حسابك وفتح لوحة التحكم تلقائيًا.','ok');
   await Promise.all([refreshOverview(),loadBotServers(),loadCommands()]);
-  // Publish the newly added /dashboard command once, without changing the user's other command selections.
-  if (!localStorage.getItem('aq_dashboard_command_synced')) {
-   const dashboardCommand=commandCache.find(item=>item.name==='dashboard');
-   if (dashboardCommand && !dashboardCommand.enabled) {
-    const checkbox=Array.from(document.querySelectorAll('.command-checkbox')).find(item=>item.dataset.name==='dashboard');
-    if (checkbox) {
-     checkbox.checked=true;
-     await saveCommands();
+  // Publish only AQAR's newly-added commands once, preserving every other command selection.
+  try {
+   const newCommandNames=['dashboard','ai-room','ai-room-stop','game','game-score'];
+   const syncKey='aq_ai_games_commands_synced_v1';
+   if (!localStorage.getItem(syncKey)) {
+    let changed=false;
+    for (const name of newCommandNames) {
+     const command=commandCache.find(item=>item.name===name);
+     if (command && !command.enabled) {
+      const checkbox=Array.from(document.querySelectorAll('.command-checkbox')).find(item=>item.dataset.name===name);
+      if (checkbox) { checkbox.checked=true; changed=true; }
+     }
+    }
+    if (changed) await saveCommands();
+    const allPublished=newCommandNames.every(name=>commandCache.some(item=>item.name===name&&item.enabled));
+    if (allPublished) {
+     localStorage.setItem(syncKey,'1');
+    } else {
+     status('تم فتح اللوحة، لكن لم يكتمل نشر بعض أوامر الذكاء والألعاب. افتح «إدارة أوامر البوت» ثم اضغط «حفظ الأوامر في Discord».','error');
     }
    }
-   if (commandCache.some(item=>item.name==='dashboard'&&item.enabled)) {
-    localStorage.setItem('aq_dashboard_command_synced','1');
-   }
+  } catch (publishError) {
+   status('تعذر نشر أوامر الذكاء والألعاب تلقائياً: '+(publishError.message||'خطأ غير معروف'),'error');
   }
  }catch(error){
   showLogin();
