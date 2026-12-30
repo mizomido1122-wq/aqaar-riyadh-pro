@@ -540,6 +540,7 @@ button:disabled{filter:saturate(.6);transform:none}
    <a href="#aiImageMaker"><span class="ico">✺</span>مصمم الصور AI</a>
    <a href="#structure"><span class="ico">▦</span>بناء السيرفر</a>
    <a href="#systems"><span class="ico">⚙</span>الأنظمة</a>
+   <a href="#funCommunity"><span class="ico">✧</span>الذكاء والترفيه</a>
    <a href="#moderation"><span class="ico">⬡</span>الإشراف والحماية</a>
   </nav>
   <div class="navtitle">MANAGE</div>
@@ -639,6 +640,33 @@ button:disabled{filter:saturate(.6);transform:none}
       </div>
      </div>
     <div class="systemcard"><div class="sysico">🧩</div><h3>نظام القنوات والرتب</h3><p>إنشاء قناة أو رتبة بلون مخصص مباشرة في السيرفر.</p><div class="field"><label>اسم القناة</label><input id="channelName" maxlength="100" placeholder="مثال: الإعلانات"></div><div class="field"><label>نوع القناة</label><select id="channelType"><option value="0">نصية</option><option value="2">صوتية</option><option value="4">قسم</option><option value="5">إعلانات</option></select></div><button id="createChannel">إنشاء قناة</button><div class="divider"></div><div class="field"><label>اسم الرتبة</label><input id="roleName" maxlength="100"></div><div class="field"><label>لون الرتبة</label><input id="roleColor" type="color" value="#9b75ff"></div><button id="createRole" class="secondary">إنشاء رتبة</button></div>
+   </div>
+  </section>
+  <section class="panel" id="funCommunity">
+   <div class="panelhead"><h2>الذكاء الاصطناعي والترفيه</h2><span class="pill">AI & MINI GAMES</span></div>
+   <p class="muted">حوّل السيرفر إلى مجتمع يتفاعل: غرفة أسئلة مفتوحة للمساعد الذكي، وألعاب سريعة يشارك فيها الأعضاء ويحصلون على نقاط.</p>
+   <div class="grid">
+    <div class="systemcard">
+     <div class="sysico">🤖</div><h3>غرفة المساعد الذكي</h3>
+     <p>أنشئ قناة «اسأل-الذكاء» أو حدّد قناة موجودة. بعدها يرد البوت على الرسائل داخلها تلقائياً دون الحاجة إلى منشن، ويجيب عن المعلومات العامة والمشاهير والأسئلة اليومية.</p>
+     <div class="actions">
+      <button type="button" onclick="copySlashCommand('/ai-room')">نسخ أمر إنشاء الغرفة</button>
+      <button type="button" class="secondary" onclick="copySlashCommand('/ai-room-stop')">نسخ أمر إيقافها</button>
+     </div>
+     <small class="sectionnote">يلزم صلاحية Manage Channels للمنفذ والبوت. يمكن إيقاف الرد التلقائي مع بقاء القناة.</small>
+    </div>
+    <div class="systemcard">
+     <div class="sysico">🎮</div><h3>ألعاب وتحديات الأعضاء</h3>
+     <p>ابدأ مسابقة معلومات عامة، فوازير، تحدي خمن الرقم، أو حجر ورقة مقص. كل لاعب يجيب بأزرار تفاعلية، وتظهر نتيجته له بشكل خاص.</p>
+     <div class="actions">
+      <button type="button" onclick="copySlashCommand('/game mode:quiz')">معلومات عامة</button>
+      <button type="button" class="secondary" onclick="copySlashCommand('/game mode:riddle')">فوازير</button>
+      <button type="button" class="secondary" onclick="copySlashCommand('/game mode:guess')">خمن الرقم</button>
+      <button type="button" class="secondary" onclick="copySlashCommand('/game mode:rps')">حجر ورقة مقص</button>
+      <button type="button" class="secondary" onclick="copySlashCommand('/game-score')">نقاطي</button>
+     </div>
+     <small class="sectionnote">النقاط للمرح فقط، دون رهانات أو مشتريات. كل عضو يشارك مرة واحدة في الجولة.</small>
+    </div>
    </div>
   </section>
   <section class="panel" id="announcement">
@@ -1040,6 +1068,14 @@ async function executeMod(){
  if((kind==='kick'||kind==='ban')&&!confirm(kind==='ban'?'تأكيد حظر العضو؟':'تأكيد طرد العضو؟'))return;
  try{await api('moderate_member',{guildId:$('guildId').value,userId:$('modUserId').value.trim(),kind,minutes:Number($('modMinutes').value),reason:$('modReason').value});status('تم تنفيذ الإجراء الإشرافي.','ok');$('confirmMod').checked=false;}
  catch(error){status(error.message,'error');}
+}
+function copySlashCommand(command){
+ const write=async()=>{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(command);return;}
+  const helper=document.createElement('textarea');helper.value=command;document.body.appendChild(helper);helper.select();
+  const copied=document.execCommand('copy');helper.remove();if(!copied)throw new Error('تعذر نسخ الأمر.');
+ };
+ write().then(()=>status('تم نسخ الأمر: '+command,'ok')).catch(error=>status(error.message||'تعذر نسخ الأمر.','error'));
 }
 function selectNav(){
  document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',()=>{document.querySelectorAll('.nav a').forEach(x=>x.classList.remove('active'));a.classList.add('active');}));
