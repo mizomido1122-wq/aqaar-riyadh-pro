@@ -2238,6 +2238,8 @@ class GameCommunityCog(commands.Cog):
         announce_channel: discord.abc.Messageable | None = None,
         setup_by: discord.Member | None = None
     ):
+        if setup_by is None or setup_by.id != guild.owner_id:
+            raise PermissionError("لا يمكن بناء سيرفر REX إلا بواسطة مالك السيرفر الأصلي.")
         me = guild.me
         required = ("manage_guild", "manage_roles", "manage_channels", "manage_messages", "moderate_members")
         missing = [perm for perm in required if not getattr(me.guild_permissions, perm, False)] if me else list(required)
@@ -2607,7 +2609,7 @@ class GameCommunityCog(commands.Cog):
                 avatar=await member.display_avatar.read()
             except discord.HTTPException:
                 self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
-            welcome_title = str(config.get("custom_welcome_title") or ("🎉 عضو جديد انضم إلى REX!" if config else "🎉 أهلاً بك في السيرفر!"))
+            welcome_title = str(config.get("custom_welcome_title") or ("🎉 عضو جديد انضم إلى REX!" if config else "🎉 أهلاً بك في السيرفر!")).replace("{server}", member.guild.name)
             custom_message = str(config.get("custom_welcome_message") or "").strip()
             if custom_message:
                 welcome_text = (
@@ -2623,7 +2625,7 @@ class GameCommunityCog(commands.Cog):
                     if config else
                     f"يا هلا {member.mention}، نورت سيرفر {member.guild.name}! نتمنى لك وقتًا ممتعًا."
                 )
-            image_caption = custom_message or f"مرحبًا بك في {member.guild.name}!"
+            image_caption = welcome_text.replace(member.mention, f"@{member.display_name}")[:110] or f"مرحبًا بك في {member.guild.name}!"
             if questions_enabled:
                 welcome_text += "\n\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
             card=discord.Embed(
@@ -2639,7 +2641,7 @@ class GameCommunityCog(commands.Cog):
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
-                    content=member.mention if questions_enabled else None,
+                    content=member.mention,
                     embed=card,
                     file=welcome_file,
                     view=RexJoinQuestionsView(self.bot) if questions_enabled else None,
