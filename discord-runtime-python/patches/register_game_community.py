@@ -81,11 +81,7 @@ if "self._aqar_command_sync_filter_installed = True" not in source:
                 current_commands = self.tree.get_commands(guild=guild)
                 for command in current_commands:
                     if command.name in global_names and command.name not in active_names:
-                        self.tree.remove_command(
-                            command.name,
-                            type=command.type,
-                            guild=guild,
-                        )
+                        self.tree.remove_command(command.name, guild=guild)
                         removed_commands.append(command)
 
                 if not active_names:
@@ -240,6 +236,60 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                 self._aqar_welcome_image_command_sync_initialized = True
             except Exception:
                 self.logger.exception("Could not register /welcome_image globally; will retry after restart")
+
+        # Publish the Minecraft hub commands once; subsequent guild syncs still
+        # follow the command names enabled in the owner dashboard.
+        if not getattr(self, "_aqar_minecraft_commands_sync_initialized", False):
+            try:
+                application_id = getattr(self, "application_id", None)
+                if not application_id and self.user is not None:
+                    application_id = self.user.id
+                if application_id:
+                    get_route = Route(
+                        "GET",
+                        "/applications/{application_id}/commands",
+                        application_id=application_id,
+                    )
+                    remote_commands = await self.http.request(get_route)
+                    if not isinstance(remote_commands, list):
+                        raise RuntimeError("Discord returned an invalid global command list")
+                    remote_names = {
+                        str(item.get("name"))
+                        for item in remote_commands
+                        if isinstance(item, dict) and item.get("name")
+                    }
+                    post_route = Route(
+                        "POST",
+                        "/applications/{application_id}/commands",
+                        application_id=application_id,
+                    )
+                    for command_name in ("minecraft-setup", "minecraft-post"):
+                        command = self.tree.get_command(command_name)
+                        if command is None:
+                            self.logger.warning(
+                                "Minecraft command %s is missing from the command tree",
+                                command_name,
+                            )
+                            continue
+                        if command_name not in remote_names:
+                            await self.http.request(
+                                post_route, json=command.to_dict(self.tree)
+                            )
+                            remote_names.add(command_name)
+                            self.logger.info(
+                                "Registered new global application command /%s",
+                                command_name,
+                            )
+                        else:
+                            self.logger.info(
+                                "Global application command /%s already exists",
+                                command_name,
+                            )
+                self._aqar_minecraft_commands_sync_initialized = True
+            except Exception:
+                self.logger.exception(
+                    "Could not register Minecraft hub commands globally; will retry after restart"
+                )
 """
 
 if "self._aqar_stay_breaks_command_sync_initialized" not in source:
