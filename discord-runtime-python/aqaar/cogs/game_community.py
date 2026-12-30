@@ -3288,6 +3288,8 @@ class GameCommunityCog(commands.Cog):
             config["custom_welcome_message"] = str(message).strip()[:110] or "نورت السيرفر!"
             config["custom_welcome_title"] = "🎉 أهلاً بك في {server}!"
             config["custom_welcome_image_enabled"] = True
+            if isinstance(interaction.channel, discord.TextChannel):
+                config["welcome_channel_id"] = interaction.channel.id
             await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
 
             avatar = None
