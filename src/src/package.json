@@ -7,8 +7,5 @@
   },
   "dependencies": {
     "@vercel/blob": "^3.0.0"
-  },
-  "scripts": {
-    "vercel-build": "node scripts/publish-new-commands.js"
   }
 }
