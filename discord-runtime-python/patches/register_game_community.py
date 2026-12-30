@@ -261,7 +261,8 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                         if isinstance(item, dict) and item.get("name")
                     }
                     for command_name in (
-                        "minecraft-setup", "minecraft-post", "minecraft-poster"
+                        "minecraft-setup", "minecraft-post", "minecraft-poster",
+                        "delete_channels",
                     ):
                         command = self.tree.get_command(command_name)
                         if command is None:
