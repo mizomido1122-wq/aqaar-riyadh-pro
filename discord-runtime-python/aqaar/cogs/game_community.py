@@ -385,15 +385,14 @@ def make_rex_bot_art(size=(1024, 1024)) -> bytes:
 def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
                       avatar: bytes | None = None,
                       background: bytes | None = None,
-                      welcome_message: str | None = None) -> Image.Image:
+                      welcome_message: str | None = None,
+                      server_name: str | None = None) -> Image.Image:
     """Landscape welcome card using the owner's background plus the real member avatar and name."""
     w,h=size
     image=None
     if background:
         try:
             with Image.open(io.BytesIO(background)) as uploaded:
-                if getattr(uploaded, "n_frames", 1) > 1:
-                    uploaded.seek(0)
                 image=ImageOps.fit(uploaded.convert("RGBA"),size)
             shade=Image.new("RGBA",size,(5,7,24,105))
             image=Image.alpha_composite(image,shade).convert("RGB")
@@ -433,9 +432,13 @@ def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
     d=ImageDraw.Draw(image,"RGBA")
     for inset,color,width in ((-9,(255,195,93,255),7),(-17,(177,127,255,235),3),(-25,(255,220,151,120),2)):
         d.ellipse((ax+inset,ay+inset,ax+side-inset,ay+side-inset),outline=color,width=width)
-    # Right side: REX insignia and large player name.
+    # The owner chooses the server display name; the member name is always added separately.
     rx=int(w*.43)
-    d.text((rx,int(h*.16)),"REX",font=_font(int(h*.29)),fill=(255,249,237,255),
+    brand=(server_name or "REX").strip()[:40]
+    brand_font=_font(max(22,int(h*.22)))
+    while d.textbbox((0,0),brand,font=brand_font)[2] > w*.49 and getattr(brand_font,"size",22)>15:
+        brand_font=_font(brand_font.size-2)
+    d.text((rx,int(h*.19)),brand,font=brand_font,fill=(255,249,237,255),
            stroke_width=3,stroke_fill=(108,63,204,255))
     name=(player_name or "PLAYER").strip()[:32]
     name_font=_font(max(20,int(h*.105)))
@@ -444,9 +447,8 @@ def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
     d.rounded_rectangle((rx,int(h*.58),w*.93,int(h*.80)),radius=12,
                         fill=(7,8,27,210),outline=(255,192,88,225),width=2)
     d.text((rx+14,int(h*.605)),name,font=name_font,fill=(255,255,255,255))
-    caption = (welcome_message or "SURVIVAL  •  PvP  •  WARS").strip()[:110]
+    caption = (welcome_message or "نورت السيرفر!").strip()[:110]
     caption_font = _font(max(12, int(h*.043)), False)
-    # Wrap the owner's message to keep it legible beneath the member name.
     words = caption.split()
     caption_lines = []
     current = ""
@@ -469,10 +471,11 @@ def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
 def make_rex_gif(size=(900, 390), player_name: str | None = None,
                  avatar: bytes | None = None, footer: str = "SURVIVAL  •  PvP  •  WARS",
                  background: bytes | None = None,
-                 welcome_message: str | None = None) -> bytes:
+                 welcome_message: str | None = None,
+                 server_name: str | None = None) -> bytes:
     """Create a visibly animated looping REX GIF and verify that multiple frames survived encoding."""
     if player_name and size[0] > size[1]:
-        base=make_welcome_base(size,player_name,avatar,background,welcome_message)
+        base=make_welcome_base(size,player_name,avatar,background,welcome_message,server_name)
     else:
         base=Image.open(io.BytesIO(make_rex_art(size))).convert("RGB")
     w,h=size
@@ -531,10 +534,66 @@ def make_welcome_art(
     avatar: bytes | None,
     background: bytes | None = None,
     welcome_message: str | None = None,
+    server_name: str | None = None,
 ) -> bytes:
+    """Build a personalized welcome GIF while retaining uploaded background animation."""
+    size=(900,390)
+    if background:
+        try:
+            with Image.open(io.BytesIO(background)) as source:
+                frame_total=int(getattr(source,"n_frames",1) or 1)
+                if frame_total > 1:
+                    frame_count=min(frame_total,24)
+                    selected=sorted({
+                        round(index*(frame_total-1)/max(1,frame_count-1))
+                        for index in range(frame_count)
+                    })
+                    frames=[]
+                    durations=[]
+                    for output_index, frame_index in enumerate(selected):
+                        source.seek(frame_index)
+                        source_frame=source.convert("RGBA")
+                        frame_buffer=io.BytesIO()
+                        source_frame.save(frame_buffer,format="PNG")
+                        base=make_welcome_base(
+                            size,member.display_name,avatar,
+                            frame_buffer.getvalue(),welcome_message,server_name
+                        ).convert("RGBA")
+                        overlay=Image.new("RGBA",size,(0,0,0,0))
+                        draw=ImageDraw.Draw(overlay,"RGBA")
+                        phase=output_index/max(1,len(selected)-1)
+                        sweep_x=int(-size[0]*.25+size[0]*1.5*phase)
+                        draw.line(
+                            (sweep_x,0,sweep_x-size[0]*.18,size[1]),
+                            fill=(255,220,155,115),width=5
+                        )
+                        draw.rounded_rectangle(
+                            (12,12,size[0]-13,size[1]-13),
+                            radius=25,
+                            outline=(255,195,93,130+int(80*(.5+.5*__import__("math").sin(output_index*.7)))),
+                            width=3,
+                        )
+                        frames.append(Image.alpha_composite(base,overlay).convert("RGB"))
+                        durations.append(max(50,min(1000,int(source.info.get("duration",100) or 100))))
+                    output=io.BytesIO()
+                    frames[0].save(
+                        output,format="GIF",save_all=True,append_images=frames[1:],
+                        duration=durations,loop=0,optimize=False,disposal=2
+                    )
+                    payload=output.getvalue()
+                    with Image.open(io.BytesIO(payload)) as check:
+                        if getattr(check,"n_frames",1)<2:
+                            raise RuntimeError("Animated welcome image became static during encoding")
+                    return payload
+        except (OSError,ValueError,Image.DecompressionBombError):
+            raise
+        except Exception:
+            # A damaged or unsupported animation falls back to the ordinary animated card.
+            pass
     return make_rex_gif(
-        (900,390), player_name=member.display_name, avatar=avatar,
-        footer="", background=background, welcome_message=welcome_message
+        size, player_name=member.display_name, avatar=avatar,
+        footer="", background=background, welcome_message=welcome_message,
+        server_name=server_name
     )
 
 
@@ -1516,12 +1575,15 @@ class GameCommunityCog(commands.Cog):
         self._pending_ticket_replies.clear()
 
     async def _load_custom_welcome_background(self, channel: discord.TextChannel) -> bytes | None:
-        """Load the server owner's uploaded welcome image from the persistent Railway volume."""
+        """Load this guild's own uploaded welcome background, including animated formats."""
+        directory=Path("/data/welcome-backgrounds")
         try:
-            local_path = Path("/data/welcome-backgrounds") / f"{channel.guild.id}.png"
-            if local_path.is_file():
-                payload = await asyncio.to_thread(local_path.read_bytes)
-                if payload and len(payload) <= 3 * 1024 * 1024:
+            for extension in (".gif",".webp",".png",".jpg",".jpeg"):
+                local_path=directory / f"{channel.guild.id}{extension}"
+                if not local_path.is_file():
+                    continue
+                payload=await asyncio.to_thread(local_path.read_bytes)
+                if payload and len(payload)<=8*1024*1024:
                     with Image.open(io.BytesIO(payload)) as check:
                         check.verify()
                     return payload
