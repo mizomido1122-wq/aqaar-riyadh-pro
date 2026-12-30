@@ -3568,9 +3568,18 @@ class GameCommunityCog(commands.Cog):
                 ],
             ),
             (
+                "🎨・الإيموجيات-والملصقات",
+                [
+                    ("emoji_gallery", "معرض-الإيموجيات", "text", "شارك الإيموجيات والرموز التعبيرية المسموح بها."),
+                    ("animated_emojis", "الإيموجيات-المتحركة", "text", "شارك الإيموجيات المتحركة وصور GIF."),
+                    ("sticker_gallery", "معرض-الملصقات", "text", "شارك ملصقات Discord وملصقات Minecraft."),
+                    ("emoji_requests", "طلبات-إيموجي", "text", "اقترح إيموجيات وملصقات جديدة للسيرفر."),
+                ],
+            ),
+            (
                 "📣・نشر-السيرفرات",
                 [
-                    ("server_posts", "بوست-سيرفرات", "text", "انشر إعلان سيرفر Minecraft ودع الأعضاء يدعمونه بالتفاعل."),
+                    ("server_posts", "بوست-سيرفرات", "text", "قناة إعلان السيرفرات الرسمية. النشر للمالك والإدارة والناشرين المعتمدين فقط."),
                     ("server_reviews", "تجارب-السيرفرات", "text", "تقييمات وتجارب اللاعبين مع السيرفرات."),
                 ],
             ),
@@ -3590,10 +3599,29 @@ class GameCommunityCog(commands.Cog):
         if not isinstance(config, dict):
             config = {}
         channel_ids = dict(config.get("channels", {}))
+        publisher_role = guild.get_role(
+            int(config.get("publisher_role_id", 0) or 0)
+        )
+        if publisher_role is None:
+            publisher_role = discord.utils.get(guild.roles, name="ناشر-معتمد")
+        if publisher_role is None and bot_member.guild_permissions.manage_roles:
+            try:
+                publisher_role = await guild.create_role(
+                    name="ناشر-معتمد",
+                    permissions=discord.Permissions.none(),
+                    mentionable=False,
+                    hoist=False,
+                    reason="إنشاء رتبة نشر معتمدة لسيرفر Minecraft",
+                )
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                problems = [f"تعذر إنشاء رتبة ناشر معتمد: {str(exc)[:100]}"]
+        else:
+            problems = []
+        if publisher_role is not None:
+            config["publisher_role_id"] = publisher_role.id
         categories_created = 0
         channels_created = 0
         channels_reused = 0
-        problems = []
 
         for category_name, channel_specs in layout:
             category = discord.utils.get(guild.categories, name=category_name)
@@ -3647,13 +3675,70 @@ class GameCommunityCog(commands.Cog):
 
         posts_channel_id = int(channel_ids.get("server_posts", 0) or 0)
         posts_channel = guild.get_channel(posts_channel_id) if posts_channel_id else None
+        if isinstance(posts_channel, discord.TextChannel):
+            try:
+                # Everyone can read and react, but only approved publishers can post.
+                await posts_channel.set_permissions(
+                    guild.default_role,
+                    view_channel=True,
+                    read_message_history=True,
+                    send_messages=False,
+                    send_messages_in_threads=False,
+                    create_public_threads=False,
+                    create_private_threads=False,
+                    add_reactions=True,
+                    reason="قفل نشر إعلانات السيرفر للأعضاء العاديين",
+                )
+                await posts_channel.set_permissions(
+                    bot_member,
+                    view_channel=True,
+                    read_message_history=True,
+                    send_messages=True,
+                    send_messages_in_threads=True,
+                    manage_messages=True,
+                    reason="السماح لبوت عقار الرياض بإدارة إعلانات السيرفر",
+                )
+                if publisher_role is not None:
+                    await posts_channel.set_permissions(
+                        publisher_role,
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        send_messages_in_threads=True,
+                        add_reactions=True,
+                        reason="السماح للناشرين المعتمدين بإرسال الإعلانات",
+                    )
+                rex_config = await self.bot.db.get_setting(
+                    guild.id, "rex_setup_config", {}
+                )
+                admin_role_id = int(
+                    rex_config.get("admin_role_id", 0) or 0
+                ) if isinstance(rex_config, dict) else 0
+                admin_role = guild.get_role(admin_role_id) if admin_role_id else None
+                if admin_role is not None:
+                    await posts_channel.set_permissions(
+                        admin_role,
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        send_messages_in_threads=True,
+                        reason="السماح لإدارة السيرفر بنشر الإعلانات",
+                    )
+                # Discord Administrator roles already bypass channel send restrictions.
+                await posts_channel.edit(
+                    topic="إعلانات سيرفرات Minecraft الرسمية. النشر للمالك والإدارة والناشرين المعتمدين فقط."
+                )
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                problems.append(
+                    f"تعذر قفل صلاحيات روم بوست السيرفرات: {str(exc)[:100]}"
+                )
         if isinstance(posts_channel, discord.TextChannel) and not config.get("server_posts_guide_id"):
             guide = discord.Embed(
                 title="📣 لوحة نشر سيرفرات Minecraft",
                 description=(
-                    "هنا تقدر تنشر سيرفرك وتعرّف اللاعبين عليه.\n"
-                    "استخدم الأمر /minecraft-post لنشر إعلان مرتب، أو اكتب إعلانك هنا مباشرة.\n\n"
-                    "كل منشور يحصل على تفاعلات دعم 👍 و🔥، ويقدر الأعضاء يردون ويسألون عن السيرفر."
+                    "هذه قناة إعلانات السيرفر الرسمية.\n"
+                    "النشر متاح لمالك السيرفر والإدارة والناشرين المعتمدين فقط.\n"
+                    "استخدم الأمر /minecraft-post لنشر إعلان مرتب. بقية الأعضاء يقدرون يشاهدون المنشور ويدعمونه بالتفاعلات 👍 و🔥."
                 ),
                 colour=discord.Colour(0x3BA55D),
             )
@@ -3685,7 +3770,9 @@ class GameCommunityCog(commands.Cog):
             f"الأقسام الجديدة: **{categories_created}**\n"
             f"القنوات الجديدة: **{channels_created}**\n"
             f"القنوات الموجودة التي تم الإبقاء عليها: **{channels_reused}**\n"
-            "روم بوست السيرفرات جاهز، والبوت يضيف تفاعلات الدعم تلقائيًا."
+            "روم بوست السيرفرات مقفل للأعضاء العاديين؛ النشر للمالك والإدارة ورتبة ناشر-معتمد فقط.\n"
+            f"رتبة النشر المعتمد: **{publisher_role.mention if publisher_role else 'غير متاحة، يلزم Manage Roles'}**\n"
+            "أضيفت رومات الإيموجي والملصقات، والبوت يتولى تفاعلات الدعم."
         )
         if problems:
             result += "\n\n**ملاحظات:**\n" + "\n".join(f"• {item}" for item in problems[:8])
@@ -3733,6 +3820,22 @@ class GameCommunityCog(commands.Cog):
         if not isinstance(config, dict) or not config.get("enabled"):
             await interaction.response.send_message(
                 "جهّز قنوات ماينكرافت أولاً باستخدام /minecraft-setup.",
+                ephemeral=True,
+            )
+            return
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        publisher_role_id = int(config.get("publisher_role_id", 0) or 0)
+        is_approved_publisher = bool(
+            member and any(role.id == publisher_role_id for role in member.roles)
+        )
+        if member is None or not (
+            member.id == guild.owner_id
+            or member.guild_permissions.administrator
+            or member.guild_permissions.manage_guild
+            or is_approved_publisher
+        ):
+            await interaction.response.send_message(
+                "نشر إعلان السيرفر محجوز للمالك والإدارة والناشرين المعتمدين فقط.",
                 ephemeral=True,
             )
             return
@@ -3805,6 +3908,90 @@ class GameCommunityCog(commands.Cog):
             f"✅ تم نشر إعلان {clean_name} في {channel.mention}.\n{post.jump_url}",
             ephemeral=True,
         )
+
+
+    @app_commands.command(
+        name="minecraft-poster",
+        description="السماح لعضو بنشر إعلانات السيرفر أو سحب صلاحية النشر",
+    )
+    @app_commands.guild_only()
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="السماح بالنشر", value="allow"),
+            app_commands.Choice(name="إلغاء صلاحية النشر", value="remove"),
+        ]
+    )
+    @app_commands.describe(
+        member="العضو الذي تريد تعديل صلاحية نشر الإعلانات له",
+        action="السماح بالنشر أو إلغاء الصلاحية",
+    )
+    async def minecraft_poster_command(
+        self,
+        interaction: discord.Interaction,
+        member: discord.Member,
+        action: app_commands.Choice[str],
+    ):
+        guild = interaction.guild
+        actor = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or actor is None or not (
+            actor.id == guild.owner_id
+            or actor.guild_permissions.administrator
+            or actor.guild_permissions.manage_guild
+        ):
+            await interaction.response.send_message(
+                "إدارة صلاحيات النشر متاحة لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        config = await self.bot.db.get_setting(
+            guild.id, "minecraft_hub_config", {}
+        )
+        if not isinstance(config, dict) or not config.get("enabled"):
+            await interaction.response.send_message(
+                "جهّز مجتمع ماينكرافت أولاً باستخدام /minecraft-setup.",
+                ephemeral=True,
+            )
+            return
+        role = guild.get_role(int(config.get("publisher_role_id", 0) or 0))
+        if role is None:
+            await interaction.response.send_message(
+                "رتبة ناشر-معتمد غير موجودة. أعد تشغيل /minecraft-setup.",
+                ephemeral=True,
+            )
+            return
+        if member.id == guild.owner_id or member.bot:
+            await interaction.response.send_message(
+                "لا يمكن تعديل صلاحية المالك أو حسابات البوتات بهذا الأمر.",
+                ephemeral=True,
+            )
+            return
+        try:
+            if action.value == "allow":
+                await member.add_roles(
+                    role, reason=f"Approved by {actor} for Minecraft server posts"
+                )
+                text = f"✅ تم منح {member.mention} صلاحية نشر إعلانات السيرفر."
+            else:
+                await member.remove_roles(
+                    role, reason=f"Revoked by {actor} for Minecraft server posts"
+                )
+                text = f"✅ تم سحب صلاحية نشر الإعلانات من {member.mention}."
+            await interaction.response.send_message(
+                text, allowed_mentions=discord.AllowedMentions.none(), ephemeral=True
+            )
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "لا أستطيع تعديل الرتبة. ارفع رتبة البوت فوق رتبة ناشر-معتمد وفعّل Manage Roles.",
+                ephemeral=True,
+            )
+        except discord.HTTPException:
+            self.bot.logger.exception(
+                "Minecraft publisher role update failed in guild %s", guild.id
+            )
+            await interaction.response.send_message(
+                "تعذر تعديل صلاحية النشر بسبب خطأ من Discord.",
+                ephemeral=True,
+            )
 
     @app_commands.command(name="setup_rex", description="معاينة بناء سيرفر REX قبل التأكيد")
     @app_commands.guild_only()
