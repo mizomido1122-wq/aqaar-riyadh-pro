@@ -2631,30 +2631,48 @@ class GameCommunityCog(commands.Cog):
 
         icon_bytes = None
         if previous_hash is not None:
-            extension = "gif" if str(previous_hash).startswith("a_") else "png"
-            url = (
-                f"https://cdn.discordapp.com/icons/{guild.id}/"
-                f"{previous_hash}.{extension}?size=1024"
+            is_animated = str(previous_hash).startswith("a_")
+            extensions = (
+                ["gif", "png", "webp", "jpg", "jpeg"]
+                if is_animated else ["png", "webp", "jpg", "jpeg", "gif"]
             )
+            timeout = aiohttp.ClientTimeout(total=20)
             try:
-                timeout = aiohttp.ClientTimeout(total=20)
                 async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(url) as response:
-                        if response.status != 200:
-                            self.bot.logger.warning(
-                                "Previous icon asset unavailable for guild %s (HTTP %s)",
-                                guild.id, response.status,
+                    for host in ("cdn.discordapp.com", "media.discordapp.net"):
+                        for extension in extensions:
+                            url = (
+                                f"https://{host}/icons/{guild.id}/"
+                                f"{previous_hash}.{extension}?size=1024"
                             )
-                            return "previous_asset_unavailable"
-                        content_type = response.headers.get("Content-Type", "").split(";", 1)[0]
-                        if not content_type.startswith("image/"):
-                            return "previous_asset_not_image"
-                        icon_bytes = await response.read()
+                            try:
+                                async with session.get(url) as response:
+                                    if response.status != 200:
+                                        continue
+                                    content_type = response.headers.get(
+                                        "Content-Type", ""
+                                    ).split(";", 1)[0]
+                                    if not content_type.startswith("image/"):
+                                        continue
+                                    candidate = await response.read()
+                                    if candidate:
+                                        icon_bytes = candidate
+                                        break
+                            except (aiohttp.ClientError, asyncio.TimeoutError):
+                                continue
+                        if icon_bytes:
+                            break
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 self.bot.logger.exception(
                     "Could not download previous icon for guild %s", guild.id
                 )
                 return "previous_asset_download_failed"
+            if not icon_bytes:
+                self.bot.logger.warning(
+                    "Previous icon asset unavailable for guild %s (hash=%s)",
+                    guild.id, previous_hash,
+                )
+                return "previous_asset_unavailable"
 
         if not bot_member.guild_permissions.manage_guild:
             return "missing_manage_guild"
