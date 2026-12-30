@@ -3604,6 +3604,7 @@ class GameCommunityCog(commands.Cog):
         )
         if publisher_role is None:
             publisher_role = discord.utils.get(guild.roles, name="ناشر-معتمد")
+        problems = []
         if publisher_role is None and bot_member.guild_permissions.manage_roles:
             try:
                 publisher_role = await guild.create_role(
@@ -3614,9 +3615,7 @@ class GameCommunityCog(commands.Cog):
                     reason="إنشاء رتبة نشر معتمدة لسيرفر Minecraft",
                 )
             except (discord.Forbidden, discord.HTTPException) as exc:
-                problems = [f"تعذر إنشاء رتبة ناشر معتمد: {str(exc)[:100]}"]
-        else:
-            problems = []
+                problems.append(f"تعذر إنشاء رتبة ناشر معتمد: {str(exc)[:100]}")
         if publisher_role is not None:
             config["publisher_role_id"] = publisher_role.id
         categories_created = 0
@@ -3724,7 +3723,18 @@ class GameCommunityCog(commands.Cog):
                         send_messages_in_threads=True,
                         reason="السماح لإدارة السيرفر بنشر الإعلانات",
                     )
-                # Discord Administrator roles already bypass channel send restrictions.
+                for manager_role in guild.roles:
+                    if manager_role.is_default() or manager_role == publisher_role or manager_role == admin_role:
+                        continue
+                    if manager_role.permissions.administrator or manager_role.permissions.manage_guild:
+                        await posts_channel.set_permissions(
+                            manager_role,
+                            view_channel=True,
+                            read_message_history=True,
+                            send_messages=True,
+                            send_messages_in_threads=True,
+                            reason="السماح لأدوار إدارة السيرفر بنشر الإعلانات",
+                        )
                 await posts_channel.edit(
                     topic="إعلانات سيرفرات Minecraft الرسمية. النشر للمالك والإدارة والناشرين المعتمدين فقط."
                 )
@@ -3732,13 +3742,13 @@ class GameCommunityCog(commands.Cog):
                 problems.append(
                     f"تعذر قفل صلاحيات روم بوست السيرفرات: {str(exc)[:100]}"
                 )
-        if isinstance(posts_channel, discord.TextChannel) and not config.get("server_posts_guide_id"):
+        if isinstance(posts_channel, discord.TextChannel):
             guide = discord.Embed(
                 title="📣 لوحة نشر سيرفرات Minecraft",
                 description=(
                     "هذه قناة إعلانات السيرفر الرسمية.\n"
                     "النشر متاح لمالك السيرفر والإدارة والناشرين المعتمدين فقط.\n"
-                    "استخدم الأمر /minecraft-post لنشر إعلان مرتب. بقية الأعضاء يقدرون يشاهدون المنشور ويدعمونه بالتفاعلات 👍 و🔥."
+                    "استخدم الأمر /minecraft-post لنشر إعلان مرتب. بقية الأعضاء يقدرون المشاهدة والدعم بالتفاعلات 👍 و🔥."
                 ),
                 colour=discord.Colour(0x3BA55D),
             )
@@ -3747,11 +3757,24 @@ class GameCommunityCog(commands.Cog):
                 value="اسم السيرفر • عنوان IP والمنفذ • الإصدار • Java أو Bedrock • وصف مختصر",
                 inline=False,
             )
+            guide_message = None
+            guide_id = int(config.get("server_posts_guide_id", 0) or 0)
+            if guide_id:
+                try:
+                    guide_message = await posts_channel.fetch_message(guide_id)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    guide_message = None
             try:
-                guide_message = await posts_channel.send(
-                    embed=guide,
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
+                if guide_message is None:
+                    guide_message = await posts_channel.send(
+                        embed=guide,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                else:
+                    await guide_message.edit(
+                        embed=guide,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
                 config["server_posts_guide_id"] = guide_message.id
                 try:
                     await guide_message.pin(reason="دليل نشر سيرفرات Minecraft")
