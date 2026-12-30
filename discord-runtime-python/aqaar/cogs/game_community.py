@@ -3284,6 +3284,7 @@ class GameCommunityCog(commands.Cog):
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
             if not isinstance(config, dict):
                 config = {}
+            config.setdefault("join_questions_enabled", False)
             config["custom_welcome_message"] = str(message).strip()[:110] or "نورت السيرفر!"
             config["custom_welcome_title"] = "🎉 أهلاً بك في {server}!"
             config["custom_welcome_image_enabled"] = True
