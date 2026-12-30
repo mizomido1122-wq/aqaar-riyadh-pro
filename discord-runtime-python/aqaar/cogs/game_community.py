@@ -4370,6 +4370,154 @@ class GameCommunityCog(commands.Cog):
             ephemeral=True,
         )
 
+    @app_commands.command(
+        name="onboarding_minecraft",
+        description="تفعيل أسئلة دخول Minecraft ونشر لوحة اختيار اللغة ونسخة اللعبة والجهاز",
+    )
+    @app_commands.guild_only()
+    async def onboarding_minecraft_command(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.TextChannel,
+    ):
+        guild = interaction.guild
+        if guild is None or interaction.user.id != guild.owner_id:
+            await interaction.response.send_message(
+                "إعداد أسئلة Minecraft متاح لمالك السيرفر الأصلي فقط.",
+                ephemeral=True,
+            )
+            return
+
+        bot_member = guild.me
+        if bot_member is None or not (
+            bot_member.guild_permissions.manage_roles
+            and bot_member.guild_permissions.manage_channels
+        ):
+            await interaction.response.send_message(
+                "البوت يحتاج صلاحية Manage Roles وManage Channels لتجهيز رتب وأسئلة Minecraft.",
+                ephemeral=True,
+            )
+            return
+
+        channel_permissions = channel.permissions_for(bot_member)
+        if not channel_permissions.send_messages or not channel_permissions.embed_links:
+            await interaction.response.send_message(
+                "البوت يحتاج صلاحية Send Messages وEmbed Links في القناة المختارة.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+            if not isinstance(config, dict):
+                config = {}
+            config["join_questions_enabled"] = True
+            config.setdefault("english_channels_enabled", True)
+
+            roles = await self.ensure_join_language_spaces(guild, config)
+            if not isinstance(roles, dict) or len(roles) < 8:
+                raise RuntimeError("لم تكتمل تهيئة رتب اللغة ونسخة اللعبة والجهاز.")
+
+            embed = discord.Embed(
+                title="⛏️ أسئلة دخول Minecraft | Minecraft Onboarding",
+                description=(
+                    "أهلاً بك في مجتمع REX!\n"
+                    "اضغط القائمة واختر لغتك، ثم أكمل الأسئلة الأربعة:\n"
+                    "• اللغة: العربية أو English\n"
+                    "• نسخة Minecraft: Bedrock أو Java\n"
+                    "• جهاز اللعب: جوال أو كمبيوتر أو كونسول\n"
+                    "• صناعة المحتوى: نعم أو لا\n\n"
+                    "ستُحفظ إجاباتك تلقائيًا، وتُمنح الرتب المناسبة وتُفتح قنوات اللغة."
+                ),
+                colour=discord.Colour(0x7652D6),
+            )
+            embed.add_field(
+                name="عدد الأسئلة",
+                value="4 أسئلة قصيرة",
+                inline=True,
+            )
+            embed.add_field(
+                name="الاختيارات",
+                value="لغة • نسخة • جهاز • محتوى",
+                inline=True,
+            )
+            embed.set_footer(
+                text="REX • Minecraft community • اختر إجاباتك بنفسك"
+            )
+
+            old_channel_id = int(
+                config.get("minecraft_onboarding_panel_channel_id", 0) or 0
+            )
+            old_message_id = int(
+                config.get("minecraft_onboarding_panel_message_id", 0) or 0
+            )
+            panel_message = None
+            old_channel = guild.get_channel(old_channel_id) if old_channel_id else None
+            if old_channel_id == channel.id and old_message_id:
+                try:
+                    panel_message = await channel.fetch_message(old_message_id)
+                    if panel_message.author.id != self.bot.user.id:
+                        panel_message = None
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    panel_message = None
+            elif isinstance(old_channel, discord.TextChannel) and old_message_id:
+                try:
+                    old_message = await old_channel.fetch_message(old_message_id)
+                    if old_message.author.id == self.bot.user.id:
+                        await old_message.delete(
+                            reason="REX owner moved the Minecraft onboarding panel"
+                        )
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+
+            if panel_message is not None:
+                await panel_message.edit(
+                    embed=embed,
+                    view=RexJoinQuestionsView(self.bot),
+                )
+                action = "تم تحديث لوحة أسئلة Minecraft"
+            else:
+                panel_message = await channel.send(
+                    embed=embed,
+                    view=RexJoinQuestionsView(self.bot),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                action = "تم نشر لوحة أسئلة Minecraft"
+
+            config["join_questions_enabled"] = True
+            config["minecraft_onboarding_panel_channel_id"] = channel.id
+            config["minecraft_onboarding_panel_message_id"] = panel_message.id
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+
+            await interaction.followup.send(
+                f"✅ {action} في {channel.mention}.\n"
+                "عند دخول عضو جديد ستظهر له أسئلة اللغة ونسخة Minecraft والجهاز، "
+                "وسيحصل على الرتب المناسبة بعد الإكمال.",
+                ephemeral=True,
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "تعذر تجهيز الأسئلة بسبب صلاحيات Discord. ارفع رتبة البوت وامنحه Manage Roles وManage Channels.",
+                ephemeral=True,
+            )
+        except discord.HTTPException as exc:
+            self.bot.logger.exception(
+                "Minecraft onboarding setup failed in guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"تعذر إعداد أسئلة Minecraft: {str(exc)[:250]}",
+                ephemeral=True,
+            )
+        except Exception as exc:
+            self.bot.logger.exception(
+                "Minecraft onboarding setup failed in guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"تعذر إعداد أسئلة Minecraft: {str(exc)[:250]}",
+                ephemeral=True,
+            )
+
     @app_commands.command(name="setup_rex", description="تجهيز سيرفر مجتمع Minecraft باسم REX بالكامل")
     @app_commands.guild_only()
     async def setup_rex_command(self, interaction: discord.Interaction):
