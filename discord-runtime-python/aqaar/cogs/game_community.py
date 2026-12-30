@@ -115,8 +115,35 @@ def _font(size: int, bold: bool = True):
         return ImageFont.load_default()
 
 
+
+def _load_rex_brand_asset(filename: str, size: tuple[int, int]) -> bytes | None:
+    """Load an optimized branded image bundled beside this cog."""
+    import base64
+    from pathlib import Path
+    try:
+        asset_path = Path(__file__).with_name(filename)
+        if not asset_path.is_file():
+            return None
+        raw = base64.b64decode(asset_path.read_text(encoding="ascii").strip(), validate=True)
+        with Image.open(io.BytesIO(raw)) as source:
+            branded = ImageOps.fit(
+                source.convert("RGB"),
+                size,
+                method=Image.Resampling.LANCZOS,
+            )
+        output = io.BytesIO()
+        branded.save(output, format="PNG", optimize=True)
+        return output.getvalue()
+    except Exception:
+        return None
+
+
 def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: bytes | None = None) -> bytes:
     """Create REX's own pixel/PvP visual identity and member welcome cards."""
+    if player_name is None and abs(size[0] - size[1]) <= 2:
+        branded = _load_rex_brand_asset("rex-server-icon.jpg.b64", size)
+        if branded:
+            return branded
     w, h = size
     image = Image.new("RGB", size)
     pixels = image.load()
@@ -251,6 +278,9 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
 
 def make_rex_bot_art(size=(1024, 1024)) -> bytes:
     """Create a distinct REX guardian portrait for the bot avatar."""
+    branded = _load_rex_brand_asset("rex-bot-avatar.jpg.b64", size)
+    if branded:
+        return branded
     import math
     w, h = size
     unit = min(w, h)
