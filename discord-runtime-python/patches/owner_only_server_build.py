@@ -37,10 +37,11 @@ for class_node in (node for node in ast.walk(tree) if isinstance(node, ast.Class
                     for keyword in decorator.keywords:
                         if keyword.arg == "name" and isinstance(keyword.value, ast.Constant):
                             command_names.append(str(keyword.value.value).casefold())
+            effective_names = command_names or [node.name.casefold()]
             if any(
                 token in name
-                for name in command_names
-                for token in ("setup", "server_build", "create_server", "rex")
+                for name in effective_names
+                for token in ("setup", "server_build", "create_server", "rex", "template", "build")
             ):
                 targets.append(node)
 
