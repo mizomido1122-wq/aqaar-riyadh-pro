@@ -125,8 +125,31 @@ if "self._aqar_command_sync_filter_installed = True" not in source:
 if "self._guild_command_sync_complete" not in source:
     old = """    async def on_ready(self) -> None:
         self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))
-        # Publish the new preview-first /stay_breaks command once.
-        # Persist the one-time registration so a later dashboard disable is respected.
+        for guild in self.guilds:
+            await self._restore_self_role_view(guild)
+"""
+    new = """    async def on_ready(self) -> None:
+        self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))
+        for guild in self.guilds:
+            if guild.id not in self._guild_command_sync_complete:
+                try:
+                    self.tree.copy_global_to(guild=guild)
+                    synced = await self.tree.sync(guild=guild)
+                    self._guild_command_sync_complete.add(guild.id)
+                    self.logger.info("Synced %s application commands to guild %s", len(synced), guild.id)
+                except Exception:
+                    self.logger.exception("Could not sync commands to guild %s", guild.id)
+            await self._restore_self_role_view(guild)
+"""
+    if old not in source:
+        raise RuntimeError("Could not find on_ready handler")
+    source = source.replace(old, new, 1)
+
+
+# Ensure the newly-added preview command exists in Discord's global command list.
+# This runs in the build patch against the real bot source, after the per-guild sync hook.
+ready_anchor = '        self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))\n'
+registration_block = """        # Publish /stay_breaks once, then respect later owner-dashboard toggles.
         if not getattr(self, "_aqar_stay_breaks_command_sync_initialized", False):
             try:
                 registration_key = "aqar_stay_breaks_command_initialized"
@@ -171,25 +194,7 @@ if "self._guild_command_sync_complete" not in source:
                 self._aqar_stay_breaks_command_sync_initialized = True
             except Exception:
                 self.logger.exception("Could not register /stay_breaks globally; will retry after restart")
-        for guild in self.guilds:
-            await self._restore_self_role_view(guild)
 """
-    new = """    async def on_ready(self) -> None:
-        self.logger.info("Connected as %s | guilds=%s", self.user, len(self.guilds))
-        for guild in self.guilds:
-            if guild.id not in self._guild_command_sync_complete:
-                try:
-                    self.tree.copy_global_to(guild=guild)
-                    synced = await self.tree.sync(guild=guild)
-                    self._guild_command_sync_complete.add(guild.id)
-                    self.logger.info("Synced %s application commands to guild %s", len(synced), guild.id)
-                except Exception:
-                    self.logger.exception("Could not sync commands to guild %s", guild.id)
-            await self._restore_self_role_view(guild)
-"""
-    if old not in source:
-        raise RuntimeError("Could not find on_ready handler")
-    source = source.replace(old, new, 1)
 
 bot_file.write_text(source, encoding="utf-8")
 print("Registered game community extension.")
