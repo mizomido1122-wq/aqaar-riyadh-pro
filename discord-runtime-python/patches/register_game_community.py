@@ -262,7 +262,7 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                     }
                     for command_name in (
                         "minecraft-setup", "minecraft-post", "minecraft-poster",
-                        "delete_channels",
+                        "delete_channels", "onboarding_minecraft",
                     ):
                         command = self.tree.get_command(command_name)
                         if command is None:
