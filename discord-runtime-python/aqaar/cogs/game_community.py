@@ -138,9 +138,9 @@ def _load_rex_brand_asset(filename: str, size: tuple[int, int]) -> bytes | None:
         return None
 
 
-def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: bytes | None = None) -> bytes:
+def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: bytes | None = None, use_custom_asset: bool = True) -> bytes:
     """Create REX's own pixel/PvP visual identity and member welcome cards."""
-    if player_name is None and abs(size[0] - size[1]) <= 2:
+    if use_custom_asset and player_name is None and abs(size[0] - size[1]) <= 2:
         branded = _load_rex_brand_asset("rex-server-icon.jpg.b64", size)
         if branded:
             return branded
@@ -1918,9 +1918,9 @@ class GameCommunityCog(commands.Cog):
         # Reuse REX artwork already built into this bot for both the icon and animated profile banner.
         icon_data = make_rex_art((1024,1024))
         signature = hashlib.sha256(icon_data).hexdigest()
-        # Restore the original REX bot avatar artwork used before the mascot redesign.
-        bot_icon_data = icon_data
-        bot_signature = signature
+        # Restore the original pixel-art REX bot avatar; keep the newer server icon.
+        bot_icon_data = make_rex_art((1024, 1024), use_custom_asset=False)
+        bot_signature = hashlib.sha256(bot_icon_data).hexdigest()
         banner_data = make_rex_gif((800,300), footer="REX • STAY BREAKS • MINECRAFT")
         banner_signature = hashlib.sha256(banner_data).hexdigest()
         result = {
