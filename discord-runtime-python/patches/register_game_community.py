@@ -196,5 +196,10 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                 self.logger.exception("Could not register /stay_breaks globally; will retry after restart")
 """
 
+if "self._aqar_stay_breaks_command_sync_initialized" not in source:
+    if ready_anchor not in source:
+        raise RuntimeError("Could not find on_ready command registration insertion point")
+    source = source.replace(ready_anchor, ready_anchor + registration_block, 1)
+
 bot_file.write_text(source, encoding="utf-8")
 print("Registered game community extension.")
