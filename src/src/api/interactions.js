@@ -78,7 +78,7 @@ const TEMPLATES = {
 const LOCAL_COMMANDS = new Set([
   'dashboard', 'server-create', 'server-wipe', 'server-info', 'server-icon', 'welcome-channel', 'member-info', 'help',
   'announce', 'poll', 'clear', 'slowmode', 'channel-lock', 'channel-create', 'role-create',
-  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'admin', 'do', 'do-help', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
+  'timeout', 'kick', 'ban', 'unban', 'warn', 'warnings', 'role-add', 'role-remove', 'nickname', 'server-rename', 'ask', 'ai-room', 'ai-room-stop', 'game', 'game-score', 'admin', 'do', 'do-help', 'questionnaire', 'questionnaire-create', 'questionnaire-results', 'ticket-panel', 'ticket-close', 'ticket-claim', 'ticket-reopen', 'ticket-add', 'ticket-remove'
 ]);
 
 function sleep(ms) {
@@ -331,6 +331,245 @@ async function serverInfo(guildId, token) {
     'الرتب: ' + Math.max(0, roles.length - 1),
     'مستوى التعزيز: ' + (guild.premium_tier ?? 0)
   ].join('\n');
+}
+
+
+
+const GAME_QUIZ = [
+  { q: "ما أكبر كوكب في المجموعة الشمسية؟", options: ["المشتري", "زحل", "الأرض", "المريخ"], answer: 0, fact: "المشتري هو أكبر كواكب المجموعة الشمسية." },
+  { q: "من كتب رواية البؤساء؟", options: ["تشارلز ديكنز", "فيكتور هوغو", "ليو تولستوي", "مارك توين"], answer: 1, fact: "فيكتور هوغو كاتب فرنسي، ونُشرت الرواية عام 1862." },
+  { q: "ما عاصمة اليابان؟", options: ["كيوتو", "أوساكا", "طوكيو", "هيروشيما"], answer: 2, fact: "طوكيو هي عاصمة اليابان." },
+  { q: "أي حيوان يُعرف بلقب سفينة الصحراء؟", options: ["الحصان", "الجمل", "الفيل", "الغزال"], answer: 1, fact: "الجمل متكيف مع الحياة في البيئات الصحراوية." },
+  { q: "من أدى شخصية جاك سبارو في سلسلة Pirates of the Caribbean؟", options: ["توم كروز", "ليوناردو دي كابريو", "جوني ديب", "براد بيت"], answer: 2, fact: "جوني ديب أدى شخصية جاك سبارو." },
+  { q: "كم عدد ألوان قوس قزح التقليدي؟", options: ["خمسة", "ستة", "سبعة", "ثمانية"], answer: 2, fact: "يُقسم قوس قزح تقليدياً إلى سبعة ألوان." },
+  { q: "ما العنصر الكيميائي الذي رمزه O؟", options: ["الذهب", "الأكسجين", "الفضة", "الهيدروجين"], answer: 1, fact: "الرمز O يشير إلى عنصر الأكسجين." },
+  { q: "في أي رياضة تُستخدم بطولة ويمبلدون؟", options: ["كرة القدم", "التنس", "الغولف", "الكريكيت"], answer: 1, fact: "ويمبلدون من أشهر بطولات التنس." }
+];
+
+const GAME_RIDDLES = [
+  { q: "شيء كلما أخذت منه كبر، فما هو؟", options: ["الحفرة", "العمر", "الظل", "البحر"], answer: 0, fact: "الحفرة تكبر كلما أزلت منها التراب." },
+  { q: "له أسنان ولا يعض، فما هو؟", options: ["التمساح", "المشط", "المنشار", "الذئب"], answer: 1, fact: "المشط له أسنان لكنه لا يعض." },
+  { q: "يمشي بلا قدمين ويبكي بلا عينين، فما هو؟", options: ["السحاب", "الساعة", "النهر", "الريح"], answer: 0, fact: "السحاب يتحرك وقد يهطل منه المطر." },
+  { q: "ما الشيء الذي يكتب ولا يقرأ؟", options: ["الكتاب", "القلم", "الطالب", "الحاسوب"], answer: 1, fact: "القلم يكتب، لكنه لا يقرأ." }
+];
+
+const GAME_CHOICES = [
+  { value: "حجر", emoji: "🪨" },
+  { value: "ورقة", emoji: "📄" },
+  { value: "مقص", emoji: "✂️" }
+];
+
+function gamePath(id) {
+  return "aq-games/" + id + ".json";
+}
+
+function gameScorePath(guildId, userId) {
+  return "aq-game-scores/" + guildId + "/" + userId + ".json";
+}
+
+function gameRandomButtons(id, kind, labels) {
+  return [{
+    type: 1,
+    components: labels.map((label, index) => ({
+      type: 2,
+      style: 2,
+      label: String(label).slice(0, 80),
+      custom_id: "aq:g:" + kind + ":" + id + ":" + index
+    }))
+  }];
+}
+
+async function startMiniGame(guildId, channelId, mode) {
+  const id = crypto.randomBytes(6).toString("hex");
+  const game = {
+    id, guildId, channelId, mode,
+    plays: {},
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString()
+  };
+  let content = "";
+  let components = [];
+
+  if (mode === "quiz" || mode === "riddle") {
+    const pool = mode === "quiz" ? GAME_QUIZ : GAME_RIDDLES;
+    const item = pool[crypto.randomInt(0, pool.length)];
+    game.question = item.q;
+    game.options = item.options;
+    game.answerIndex = item.answer;
+    game.fact = item.fact;
+    content = (mode === "quiz" ? "🧠 **تحدي المعلومات العامة**" : "🧩 **فزورة سريعة**") +
+      "\n" + item.q + "\n\n" +
+      "اضغط إجابتك. كل عضو يلعب مرة واحدة خلال الجولة، والنتيجة تظهر له بشكل خاص.";
+    components = gameRandomButtons(id, "a", item.options);
+  } else if (mode === "guess") {
+    game.target = crypto.randomInt(1, 6);
+    content = "🎯 **تحدي الرقم المخفي**\nخمنت رقم من 1 إلى 5. اختر رقمك، ولك محاولة واحدة.";
+    components = gameRandomButtons(id, "n", ["1", "2", "3", "4", "5"]);
+  } else if (mode === "rps") {
+    content = "⚔️ **حجر ورقة مقص**\nاختر حركتك لتلعب ضد البوت. لك جولة واحدة في هذه الرسالة.";
+    components = gameRandomButtons(id, "r", GAME_CHOICES.map(item => item.emoji + " " + item.value));
+  } else {
+    throw new Error("نوع اللعبة غير معروف. اختر quiz أو riddle أو guess أو rps.");
+  }
+
+  await writeBlobJSON(gamePath(id), game);
+  return {
+    content: content + "\n\nتنتهي الجولة بعد 10 دقائق.",
+    components,
+    allowed_mentions: { parse: [] }
+  };
+}
+
+async function recordGameScore(guildId, userId, points) {
+  if (!points) return 0;
+  const path = gameScorePath(guildId, userId);
+  let score = null;
+  try { score = await readBlobJSON(path); } catch {}
+  const total = Math.max(0, Number(score?.total || 0)) + points;
+  await writeBlobJSON(path, {
+    guildId, userId, total,
+    updatedAt: new Date().toISOString()
+  });
+  return total;
+}
+
+async function getGameScore(guildId, userId) {
+  const score = await readBlobJSON(gameScorePath(guildId, userId));
+  return Math.max(0, Number(score?.total || 0));
+}
+
+async function handleGameComponent(interaction, res) {
+  const customId = String(interaction.data?.custom_id || "");
+  const match = customId.match(/^aq:g:(a|n|r):([a-f0-9]{12}):([0-4])$/);
+  if (!match) {
+    return res.status(200).json({
+      type: 4,
+      data: { content: "هذا التحدي غير معروف أو انتهت صلاحيته.", flags: 64 }
+    });
+  }
+
+  res.status(200).json({ type: 5, data: { flags: 64 } });
+  const appId = process.env.DISCORD_APPLICATION_ID || interaction.application_id;
+  const [kind, id, rawChoice] = [match[1], match[2], match[3]];
+  const userId = String(interaction.member?.user?.id || interaction.user?.id || "");
+  const guildId = String(interaction.guild_id || "");
+  const channelId = String(interaction.channel_id || "");
+
+  try {
+    const game = await readBlobJSON(gamePath(id));
+    let reply = "";
+    if (!game || game.guildId !== guildId || game.channelId !== channelId) {
+      reply = "هذه الجولة غير موجودة في هذا السيرفر أو القناة.";
+    } else if (Date.now() > new Date(game.expiresAt).getTime()) {
+      reply = "انتهت مدة هذه الجولة. ابدأ جولة جديدة بالأمر /game.";
+    } else if (game.plays?.[userId]) {
+      reply = "لقد شاركت في هذه الجولة بالفعل. انتظر الجولة التالية.";
+    } else {
+      const choice = Number(rawChoice);
+      let points = 0;
+
+      if (kind === "a" && (game.mode === "quiz" || game.mode === "riddle")) {
+        if (!Number.isInteger(choice) || choice < 0 || choice >= game.options.length) {
+          throw new Error("الإجابة المختارة غير صالحة.");
+        }
+        const correct = choice === game.answerIndex;
+        points = correct ? 5 : 0;
+        reply = (correct ? "✅ إجابة صحيحة! +5 نقاط." : "❌ ليست الإجابة الصحيحة.") +
+          "\nالإجابة: **" + game.options[game.answerIndex] + "**\n" + String(game.fact || "");
+      } else if (kind === "n" && game.mode === "guess") {
+        if (!Number.isInteger(choice) || choice < 0 || choice > 4) {
+          throw new Error("الرقم المختار غير صالح.");
+        }
+        const guess = choice + 1;
+        const correct = guess === game.target;
+        points = correct ? 4 : 0;
+        reply = (correct ? "🎉 أصبت الرقم! +4 نقاط." : "لم تصبه هذه المرة.") +
+          "\nالرقم المخفي كان **" + game.target + "**.";
+      } else if (kind === "r" && game.mode === "rps") {
+        if (!Number.isInteger(choice) || choice < 0 || choice > 2) {
+          throw new Error("الحركة المختارة غير صالحة.");
+        }
+        const botChoice = crypto.randomInt(0, 3);
+        const delta = (choice - botChoice + 3) % 3;
+        const result = delta === 0 ? "تعادل" : delta === 1 ? "فزت" : "خسرت";
+        points = delta === 1 ? 3 : delta === 0 ? 1 : 0;
+        reply = (delta === 1 ? "🏆 فزت! +3 نقاط." : delta === 0 ? "🤝 تعادل! +1 نقطة." : "😅 فاز البوت هذه المرة.") +
+          "\nاختيارك: **" + GAME_CHOICES[choice].value + "**" +
+          "\nاختيار البوت: **" + GAME_CHOICES[botChoice].value + "**";
+      } else {
+        throw new Error("هذا الزر لا يناسب نوع الجولة.");
+      }
+
+      game.plays = game.plays || {};
+      game.plays[userId] = { choice, points, playedAt: new Date().toISOString() };
+      await writeBlobJSON(gamePath(id), game);
+      const total = await recordGameScore(guildId, userId, points);
+      reply += "\nرصيد نقاطك: **" + total + "**.";
+    }
+
+    await followup(appId, interaction.token, {
+      content: reply.slice(0, 1800),
+      flags: 64,
+      allowed_mentions: { parse: [] }
+    });
+  } catch (error) {
+    try {
+      await followup(appId, interaction.token, {
+        content: "تعذر تسجيل مشاركتك: " + String(error?.message || "خطأ غير معروف").slice(0, 700),
+        flags: 64,
+        allowed_mentions: { parse: [] }
+      });
+    } catch (followupError) {
+      console.error("Game component follow-up failed:", followupError?.message || followupError);
+    }
+  }
+}
+
+async function aiRoomCommand(guildId, token, interaction, enabled = true) {
+  requireActor(interaction, PERM.MANAGE_CHANNELS, "تحتاج صلاحية Manage Channels لإعداد غرفة المساعد الذكي.");
+  requireBot(interaction, PERM.MANAGE_CHANNELS, "البوت يحتاج صلاحية Manage Channels لإنشاء غرفة المساعد الذكي.");
+  const requestedId = String(option(interaction, "channel", "") || "");
+  const channels = await discordApi("/guilds/" + guildId + "/channels", token);
+  let channel = requestedId
+    ? channels.find(item => item.id === requestedId && [0, 5].includes(item.type))
+    : channels.find(item => [0, 5].includes(item.type) && String(item.topic || "").includes("AQAR_AI_ROOM"));
+
+  if (requestedId && !channel) throw new Error("القناة المحددة غير موجودة أو ليست قناة نصية.");
+  if (enabled && !channel) {
+    channel = channels.find(item => [0, 5].includes(item.type) && item.name === "اسأل-الذكاء");
+    if (!channel) {
+      channel = await discordApi("/guilds/" + guildId + "/channels", token, {
+        method: "POST",
+        body: {
+          name: "اسأل-الذكاء",
+          type: 0,
+          topic: "AQAR_AI_ROOM | اسأل عن المعلومات العامة والمشاهير وتعلّم وتناقش مع المساعد الذكي.",
+          rate_limit_per_user: 3
+        }
+      });
+    }
+  }
+  if (!channel) throw new Error("لم أجد غرفة مفعّلة. استخدم /ai-room لإنشائها أولاً.");
+  const oldTopic = String(channel.topic || "");
+  const topic = enabled
+    ? (oldTopic.includes("AQAR_AI_ROOM") ? oldTopic : (oldTopic ? oldTopic + " | " : "") + "AQAR_AI_ROOM")
+    : oldTopic.split("|").map(part => part.trim()).filter(part => part !== "AQAR_AI_ROOM").join(" | ");
+
+  await discordApi("/channels/" + channel.id, token, {
+    method: "PATCH",
+    body: { topic: topic.slice(0, 1024), rate_limit_per_user: enabled ? 3 : 0 }
+  });
+  return enabled
+    ? "✅ تم تفعيل غرفة المساعد الذكي: <#" + channel.id + ">.\nيمكن للأعضاء الكتابة فيها مباشرة دون منشن البوت. تشمل الأسئلة العامة والمشاهير والمعلومات، وتبقى أوامر الإدارة محمية بصلاحياتها."
+    : "تم إيقاف الرد التلقائي في <#" + channel.id + ">، وأصبحت قناة عادية.";
+}
+
+async function gameScoreCommand(guildId, interaction) {
+  const requested = String(option(interaction, "user", "") || "");
+  const userId = requested || String(interaction.member?.user?.id || interaction.user?.id || "");
+  if (!/^\d{17,20}$/.test(userId)) throw new Error("تعذر تحديد العضو المطلوب.");
+  const total = await getGameScore(guildId, userId);
+  return "**نقاط الألعاب**\nالعضو: <@" + userId + ">\nمجموع النقاط: **" + total + "**.";
 }
 
 async function memberInfo(guildId, userId, token) {
@@ -2272,6 +2511,14 @@ async function runLocalCommand(interaction, commandName) {
       return createSafeRole(guildId, String(option(interaction, 'name', '')), token, interaction);
     case 'ask':
       return askAI(String(option(interaction, 'question', '')), { guildId, channelId, token, interaction });
+    case 'ai-room':
+      return aiRoomCommand(guildId, token, interaction, true);
+    case 'ai-room-stop':
+      return aiRoomCommand(guildId, token, interaction, false);
+    case 'game':
+      return startMiniGame(guildId, channelId, String(option(interaction, 'mode', 'quiz')));
+    case 'game-score':
+      return gameScoreCommand(guildId, interaction);
     case 'admin':
       return askAI(String(option(interaction, 'task', '')), { guildId, channelId, token, interaction });
     case 'do':
@@ -2428,6 +2675,7 @@ async function handler(req, res) {
     const customId = String(interaction.data?.custom_id || '');
     if (customId.startsWith('aq:q:')) return handleQuestionnaireComponent(interaction, res);
     if (customId.startsWith('aq:t:')) return handleTicketComponent(interaction, res);
+    if (customId.startsWith('aq:g:')) return handleGameComponent(interaction, res);
     return res.status(200).json({ type: 4, data: { content: 'هذا الزر غير معروف أو انتهت صلاحيته.', flags: 64 } });
   }
 
