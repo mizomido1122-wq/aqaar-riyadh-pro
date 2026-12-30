@@ -16,6 +16,13 @@ class OnboardingCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
+        # REX uses Discord's native server Onboarding and its own animated welcome card.
+        # Suppress this older AQAR quiz prompt to prevent duplicate join messages.
+        rex_config = await self.bot.db.get_setting(
+            member.guild.id, "rex_setup_config", {}
+        )
+        if isinstance(rex_config, dict) and rex_config:
+            return
         channel_id = await self.bot.db.get_setting(
             member.guild.id, "onboarding_panel_channel_id"
         )
