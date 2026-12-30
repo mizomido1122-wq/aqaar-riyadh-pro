@@ -168,12 +168,13 @@ MODULE.write_text(module_source, encoding="utf-8")
 
 bot_file = ROOT / "aqaar/bot.py"
 source = bot_file.read_text(encoding="utf-8")
-extension_line = '    "aqaar.cogs.ai_room",\\n'
+extension_line = '    "aqaar.cogs.ai_room",\n'
 if extension_line not in source:
-    anchor = '    "aqaar.cogs.chat",\\n'
+    anchor = '    "aqaar.cogs.chat",\n'
     if anchor not in source:
         raise RuntimeError("Could not find the chat extension registration in aqaar/bot.py")
     source = source.replace(anchor, anchor + extension_line, 1)
+    compile(source, str(bot_file), "exec")
     bot_file.write_text(source, encoding="utf-8")
 
 print("Registered native /ai-room and /ai-room-stop handlers in the Discord.py command tree.")
