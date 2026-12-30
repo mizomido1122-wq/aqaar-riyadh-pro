@@ -223,6 +223,36 @@ const commands = [
     options: [{ type: 3, name: 'question', description: 'اكتب سؤالك', required: true, max_length: 1500 }]
   },
   {
+    name: 'ai-room',
+    description: 'إنشاء أو تحديد غرفة الأسئلة بالذكاء الاصطناعي',
+    default_member_permissions: '16',
+    options: [{ type: 7, name: 'channel', description: 'قناة نصية موجودة (اختياري)', required: false, channel_types: [0, 5] }]
+  },
+  {
+    name: 'ai-room-stop',
+    description: 'إيقاف الرد التلقائي في غرفة الذكاء الاصطناعي',
+    default_member_permissions: '16',
+    options: [{ type: 7, name: 'channel', description: 'القناة المطلوب إيقافها (اختياري)', required: false, channel_types: [0, 5] }]
+  },
+  {
+    name: 'game',
+    description: 'ابدأ لعبة تفاعلية لأعضاء السيرفر',
+    options: [{
+      type: 3, name: 'mode', description: 'اختر نوع اللعبة', required: true,
+      choices: [
+        { name: 'معلومات عامة', value: 'quiz' },
+        { name: 'فوازير وألغاز', value: 'riddle' },
+        { name: 'خمن الرقم', value: 'guess' },
+        { name: 'حجر ورقة مقص', value: 'rps' }
+      ]
+    }]
+  },
+  {
+    name: 'game-score',
+    description: 'عرض مجموع نقاط الألعاب',
+    options: [{ type: 6, name: 'user', description: 'عضو آخر (اختياري)', required: false }]
+  },
+  {
     name: 'questionnaire-create',
     description: 'إنشاء استبيان تفاعلي مثل شاشة الأسئلة المتتابعة',
     default_member_permissions: '32',
