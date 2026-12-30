@@ -1061,14 +1061,13 @@ class RexAdminPanelView(discord.ui.View):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         result = await cog.refresh_rex_branding(
-            interaction.guild, force=True, update_bot_avatar=True
+            interaction.guild, force=True, update_bot_avatar=False
         )
         await interaction.followup.send(
-            "✅ انتهى تحديث الهوية باستخدام التصميم الموجود.\n"
-            f"أيقونة السيرفر: {'تم تحديثها' if result['server_icon'] else 'لم تتغير أو رفض Discord التعديل'}\n"
-            f"صورة حساب البوت: {'تم تحديثها' if result['bot_avatar'] else 'تعذر تحديثها'}\n"
-            f"بانر البوت المتحرك: {'تم تحديثه' if result['bot_banner'] else 'تعذر تحديثه'}\n"
-            f"أيقونة تطبيق Discord: {'تم تحديثها' if result['application_icon'] else 'تعذر تحديثها'}",
+            "✅ انتهى التحديث في هذا السيرفر فقط.\n"
+            f"أيقونة هذا السيرفر: {'تم تحديثها' if result['server_icon'] else 'لم تتغير أو رفض Discord التعديل'}\n"
+            "بقية السيرفرات: لم يتم تعديل صورها.\n"
+            "صورة حساب البوت العامة وبانره: لم يتم تعديلهما.",
             ephemeral=True,
         )
 
@@ -2366,8 +2365,9 @@ class GameCommunityCog(commands.Cog):
             )
         await admin_panel.edit(overwrites=admin_panel_overwrites, reason="REX لوحة خاصة بالمالك والإدارة فقط")
 
-        # Refresh the REX server icon and the bot's own Discord profile avatar.
-        await self.refresh_rex_branding(guild,force=True,update_bot_avatar=True)
+        # Update only the icon of the guild whose owner explicitly ran setup.
+        # Never change the shared bot avatar/banner as part of a per-server setup.
+        await self.refresh_rex_branding(guild,force=True,update_bot_avatar=False)
         try:
             await guild.edit(
                 verification_level=discord.VerificationLevel.high,
@@ -2561,10 +2561,8 @@ class GameCommunityCog(commands.Cog):
                     await self.ensure_join_language_spaces(guild, config)
                 except (discord.Forbidden, discord.HTTPException):
                     self.bot.logger.exception("Could not restore REX onboarding roles/channels in guild %s",guild.id)
-                try:
-                    await self.refresh_rex_branding(guild,update_bot_avatar=True)
-                except (discord.Forbidden,discord.HTTPException):
-                    self.bot.logger.exception("Could not refresh REX branding in guild %s",guild.id)
+                # Deliberately do not refresh branding on startup: this loop visits
+                # every configured guild and must never rewrite every server icon.
                 try:
                     await self._ensure_welcome_panel(guild,config)
                 except (discord.Forbidden,discord.HTTPException):
