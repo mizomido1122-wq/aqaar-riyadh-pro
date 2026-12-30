@@ -1541,20 +1541,24 @@ class RexBuildPreviewView(discord.ui.View):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
+            if guild.name != "REX":
+                await guild.edit(name="REX", reason="Owner requested REX Minecraft community setup")
             channels, categories = await cog.setup_rex(
                 guild, interaction.channel, interaction.user
             )
-            extra = await cog.apply_server_defaults(guild, "stay_breaks")
+            minecraft_summary = await cog.setup_minecraft_hub(guild)
+            extra = await cog.apply_server_defaults(guild, "rex_minecraft")
             problems = extra.get("problems", []) if isinstance(extra, dict) else []
             try:
                 await interaction.message.edit(view=None)
             except (discord.HTTPException, AttributeError):
                 pass
             summary = (
-                "✅ **اكتمل بناء Stay Breaks بنمط REX.**\n"
-                f"الأقسام الرئيسية: **{categories}** • القنوات النصية: **{channels}**\n"
-                "تم تفعيل أسئلة الدخول، التذاكر، الرد التلقائي، الحماية، لوحة الإدارة، "
-                "السجلات وصلاحيات البوت."
+                "✅ **اكتمل تجهيز سيرفر REX لمجتمع Minecraft.**\n"
+                f"هيكل REX الأساسي: **{categories} أقسام** • **{channels} قناة نصية**\n"
+                "تم إنشاء أقسام Minecraft الإضافية، وقنوات Java وBedrock والمودات والبناء والملصقات والصوت.\n"
+                "تم تفعيل أسئلة الدخول، التذاكر، الرد التلقائي، الحماية، لوحة الإدارة والسجلات.\n\n"
+                + minecraft_summary
             )
             if problems:
                 summary += "\n\n**ملاحظات تحتاج انتباهك:**\n" + "\n".join(
@@ -1562,7 +1566,7 @@ class RexBuildPreviewView(discord.ui.View):
                 )
             await interaction.followup.send(summary, ephemeral=True)
         except Exception as exc:
-            self.bot.logger.exception("Stay Breaks build failed in guild %s", guild.id)
+            self.bot.logger.exception("REX Minecraft build failed in guild %s", guild.id)
             try:
                 await interaction.message.edit(view=None)
             except (discord.HTTPException, AttributeError):
@@ -3391,16 +3395,16 @@ class GameCommunityCog(commands.Cog):
 
     def _stay_breaks_preview(self):
         embed = discord.Embed(
-            title="👑 معاينة Stay Breaks • REX",
+            title="👑 معاينة سيرفر REX • Minecraft",
             description=(
-                "هذه معاينة كاملة قبل التنفيذ. **لن يتغير السيرفر حتى تضغط زر التأكيد.**\n"
-                "سأجهّز السيرفر الحالي، وأحافظ على اسمه والقنوات الموجودة، ولن أحذف أي قناة أو رتبة."
+                "هذه معاينة كاملة قبل التنفيذ. **لن يتغير شيء حتى يضغط مالك السيرفر زر التأكيد.**\n"
+                "سيصبح اسم سيرفر Discord الحالي REX، وسأجهّزه كمجتمع Minecraft متكامل. سأحافظ على القنوات والرتب الموجودة ولن أحذفها."
             ),
             colour=discord.Colour(0x7B45F4),
         )
         embed.add_field(
             name="🏰 هيكل السيرفر",
-            value="5 أقسام رئيسية • 21 قناة نصية • 3 قنوات صوتية • 14 رتبة أساسية",
+            value="هيكل REX الأساسي + أقسام Minecraft لـ Java وBedrock وSurvival وPvP والمودات والبناء والملصقات • قنوات صوتية • رتب واختيارات دخول",
             inline=False,
         )
         embed.add_field(
@@ -3415,14 +3419,14 @@ class GameCommunityCog(commands.Cog):
         )
         embed.add_field(
             name="✨ الهوية البصرية",
-            value="أيقونة سيرفر REX • صورة مميزة لحساب البوت • بانر GIF متحرك • بطاقات ترحيب وتذاكر متناسقة",
+            value="اسم السيرفر REX • أيقونة REX • صورة حساب البوت • بانر GIF • بطاقات ترحيب وتذاكر متناسقة",
             inline=False,
         )
         embed.add_field(
             name="🔒 قبل التنفيذ",
             value=(
-                "يُعاد استخدام الموجود وتُنشأ العناصر الناقصة فقط. "
-                "لا حذف تلقائي للقنوات أو الرتب. يحتاج البوت صلاحيات إدارة القنوات والرتب والرسائل والـ Timeout."
+                "يُعاد استخدام الموجود وتُنشأ العناصر الناقصة فقط، دون حذف القنوات أو الرتب. "
+                "هذا ينشئ مجتمع Discord لماينكرافت، وليس استضافة عالم Minecraft قابل للعب. يحتاج البوت صلاحيات إدارة السيرفر والقنوات والرتب والرسائل والـ Timeout."
             ),
             inline=False,
         )
@@ -3435,7 +3439,7 @@ class GameCommunityCog(commands.Cog):
         )
         bot_embed.set_image(url="attachment://rex-bot-avatar.png")
         files = [
-            discord.File(io.BytesIO(make_rex_gif((900, 390), footer="STAY BREAKS • REX • FULL SYSTEM")),
+            discord.File(io.BytesIO(make_rex_gif((900, 390), footer="REX • MINECRAFT • FULL SYSTEM")),
                          filename="rex-preview.gif"),
             discord.File(io.BytesIO(make_rex_art((512, 512))), filename="rex-server-icon.png"),
             discord.File(io.BytesIO(make_rex_bot_art((512, 512))), filename="rex-bot-avatar.png"),
@@ -3503,36 +3507,11 @@ class GameCommunityCog(commands.Cog):
             await self._log(message.guild, f"🧾 حذف رسالة من **{message.author}** في {message.channel.mention}: {discord.utils.escape_markdown(content)}")
 
 
-    @app_commands.command(
-        name="minecraft-setup",
-        description="إنشاء أقسام وقنوات مجتمع ماينكرافت في هذا السيرفر",
-    )
-    @app_commands.guild_only()
-    async def minecraft_setup_command(self, interaction: discord.Interaction):
-        guild = interaction.guild
-        if guild is None:
-            await interaction.response.send_message(
-                "هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True
-            )
-            return
-        actor_permissions = getattr(interaction.user, "guild_permissions", None)
-        if actor_permissions is None or not (
-            actor_permissions.administrator or actor_permissions.manage_channels
-        ):
-            await interaction.response.send_message(
-                "تحتاج صلاحية إدارة القنوات لتجهيز أقسام ماينكرافت.",
-                ephemeral=True,
-            )
-            return
+    async def setup_minecraft_hub(self, guild: discord.Guild) -> str:
+        """Create the complete Minecraft community area inside one existing Discord guild."""
         bot_member = guild.me
         if bot_member is None or not bot_member.guild_permissions.manage_channels:
-            await interaction.response.send_message(
-                "امنح البوت صلاحية Manage Channels ثم أعد المحاولة.",
-                ephemeral=True,
-            )
-            return
-
-        await interaction.response.defer(ephemeral=True, thinking=True)
+            raise PermissionError("البوت يحتاج صلاحية Manage Channels لإنشاء أقسام Minecraft.")
         layout = [
             (
                 "📌・البداية",
@@ -3799,8 +3778,40 @@ class GameCommunityCog(commands.Cog):
         )
         if problems:
             result += "\n\n**ملاحظات:**\n" + "\n".join(f"• {item}" for item in problems[:8])
-        await interaction.followup.send(result, ephemeral=True)
+        return result
 
+    @app_commands.command(
+        name="minecraft-setup",
+        description="إنشاء أقسام وقنوات مجتمع ماينكرافت في هذا السيرفر",
+    )
+    @app_commands.guild_only()
+    async def minecraft_setup_command(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True)
+            return
+        actor_permissions = getattr(interaction.user, "guild_permissions", None)
+        if actor_permissions is None or not (
+            actor_permissions.administrator or actor_permissions.manage_channels
+        ):
+            await interaction.response.send_message(
+                "تحتاج صلاحية إدارة القنوات لتجهيز أقسام ماينكرافت.", ephemeral=True
+            )
+            return
+        if guild.me is None or not guild.me.guild_permissions.manage_channels:
+            await interaction.response.send_message(
+                "امنح البوت صلاحية Manage Channels ثم أعد المحاولة.", ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            result = await self.setup_minecraft_hub(guild)
+            await interaction.followup.send(result, ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException, PermissionError) as exc:
+            self.bot.logger.exception("Minecraft hub setup failed in guild %s", guild.id)
+            await interaction.followup.send(
+                f"تعذر تجهيز مجتمع ماينكرافت: {str(exc)[:350]}", ephemeral=True
+            )
     @app_commands.command(
         name="minecraft-post",
         description="نشر إعلان منظم لسيرفر Minecraft في روم البوستات",
@@ -4016,7 +4027,7 @@ class GameCommunityCog(commands.Cog):
                 ephemeral=True,
             )
 
-    @app_commands.command(name="setup_rex", description="معاينة بناء سيرفر REX قبل التأكيد")
+    @app_commands.command(name="setup_rex", description="تجهيز سيرفر مجتمع Minecraft باسم REX بالكامل")
     @app_commands.guild_only()
     async def setup_rex_command(self, interaction: discord.Interaction):
         if interaction.guild is None or interaction.user.id != interaction.guild.owner_id:
@@ -4027,7 +4038,7 @@ class GameCommunityCog(commands.Cog):
             return
         await self._respond_stay_breaks_preview(interaction)
 
-    @app_commands.command(name="stay_breaks", description="معاينة إنشاء Stay Breaks بأنظمة REX قبل التأكيد")
+    @app_commands.command(name="stay_breaks", description="اسم بديل لتجهيز سيرفر REX Minecraft")
     @app_commands.guild_only()
     async def stay_breaks_command(self, interaction: discord.Interaction):
         if interaction.guild is None or interaction.user.id != interaction.guild.owner_id:
