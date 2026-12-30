@@ -1053,6 +1053,90 @@ class RexJoinQuestionsView(discord.ui.View):
         self.add_item(RexWelcomeLanguageSelect(bot))
 
 
+class RexWelcomeChannelSelect(discord.ui.ChannelSelect):
+    def __init__(self, bot):
+        self.bot = bot
+        super().__init__(
+            channel_types=[discord.ChannelType.text],
+            placeholder="اختر روم الترحيب الذي سيستقبل الأعضاء الجدد",
+            min_values=1,
+            max_values=1,
+            custom_id="rex:admin:welcome_channel_select",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        panel = RexAdminPanelView(self.bot)
+        if not await panel._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الإعداد مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        guild = interaction.guild
+        if guild is None or guild.me is None:
+            await interaction.response.send_message(
+                "تعذر الوصول إلى السيرفر أو حساب البوت.",
+                ephemeral=True,
+            )
+            return
+        channel = self.values[0]
+        if not isinstance(channel, discord.TextChannel):
+            await interaction.response.send_message(
+                "اختر قناة نصية عادية.",
+                ephemeral=True,
+            )
+            return
+        everyone_permissions = channel.permissions_for(guild.default_role)
+        bot_permissions = channel.permissions_for(guild.me)
+        if not everyone_permissions.view_channel:
+            await interaction.response.send_message(
+                "اختر رومًا يستطيع الأعضاء الجدد رؤيته، وليس رومًا مخفيًا عن @everyone.",
+                ephemeral=True,
+            )
+            return
+        if not all((
+            bot_permissions.view_channel,
+            bot_permissions.send_messages,
+            bot_permissions.attach_files,
+            bot_permissions.embed_links,
+        )):
+            await interaction.response.send_message(
+                "البوت يحتاج في الروم المختار: View Channel وSend Messages وAttach Files وEmbed Links.",
+                ephemeral=True,
+            )
+            return
+
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message(
+                "وحدة الترحيب غير جاهزة حاليًا.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            await cog.configure_welcome_channel(guild, channel)
+            await interaction.followup.send(
+                f"✅ تم تحديد {channel.mention} كروم الترحيب.\n"
+                "سيستخدمه البوت لبطاقة الترحيب المتحركة وصورة العضو واسمه عند دخوله.",
+                ephemeral=True,
+            )
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            self.bot.logger.exception(
+                "Could not set REX welcome channel in guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"تعذر إعداد روم الترحيب: {str(exc)[:220]}",
+                ephemeral=True,
+            )
+
+
+class RexWelcomeChannelPickerView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=120)
+        self.add_item(RexWelcomeChannelSelect(bot))
+
+
 class RexAdminPanelView(discord.ui.View):
     """Persistent admin-only controls. Every callback verifies the caller's permissions."""
     def __init__(self, bot):
@@ -1216,6 +1300,28 @@ class RexAdminPanelView(discord.ui.View):
 
 
     @discord.ui.button(
+        label="تحديد روم الترحيب",
+        style=discord.ButtonStyle.success,
+        emoji="👋",
+        custom_id="rex:admin:set_welcome_channel",
+        row=3,
+    )
+    async def choose_welcome_channel(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_message(
+            "اختر الروم النصي الذي تريد إرسال ترحيب الأعضاء الجدد إليه:",
+            view=RexWelcomeChannelPickerView(self.bot),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
         label="إعداد صورة الترحيب",
         style=discord.ButtonStyle.primary,
         emoji="🎞️",
@@ -1250,7 +1356,7 @@ class RexAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="إضافة الأسئلة",
+        label="تفعيل أسئلة دخول Discord",
         style=discord.ButtonStyle.primary,
         emoji="📝",
         custom_id="rex:admin:add_join_question",
@@ -1262,23 +1368,29 @@ class RexAdminPanelView(discord.ui.View):
                 "هذا الزر مخصص لمالك السيرفر والإدارة فقط.", ephemeral=True
             )
             return
-        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
-        config["join_questions_enabled"] = True
-        await self.bot.db.set_setting(interaction.guild_id, "rex_setup_config", config)
+        guild = interaction.guild
         cog = self.bot.get_cog("GameCommunityCog")
-        if cog is not None:
-            try:
-                await cog.ensure_join_language_spaces(interaction.guild, config)
-            except (discord.Forbidden, discord.HTTPException):
-                self.bot.logger.exception(
-                    "Could not ensure REX language channels for guild %s",
-                    interaction.guild_id,
-                )
-        await interaction.response.send_message(
-            "✅ تم تفعيل أسئلة الدخول الجاهزة: اللغة، Bedrock أو Java، الجهاز، وصناعة المحتوى. "
-            "تظهر كاختيارات، ولا يحتاج العضو إلى كتابة إجابات.",
-            ephemeral=True,
-        )
+        if guild is None or cog is None:
+            await interaction.response.send_message(
+                "تعذر تحميل إعدادات أسئلة Minecraft.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            result = await cog.configure_minecraft_native_onboarding(guild)
+            await interaction.followup.send(result, ephemeral=True)
+        except RuntimeError as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            self.bot.logger.exception(
+                "Native Minecraft onboarding setup failed in guild %s",
+                guild.id,
+            )
+            await interaction.followup.send(
+                f"تعذر تفعيل أسئلة الدخول من Discord: {str(exc)[:250]}",
+                ephemeral=True,
+            )
 
     @discord.ui.button(
         label="إزالة رومات الإنجليزية",
@@ -2422,48 +2534,136 @@ class GameCommunityCog(commands.Cog):
             self._bot_avatar_updated = result["bot_avatar"] and result["application_icon"]
         return result
 
+    async def configure_welcome_channel(
+        self, guild: discord.Guild, channel: discord.TextChannel
+    ) -> None:
+        if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild.id:
+            raise ValueError("قناة الترحيب يجب أن تكون قناة نصية من نفس السيرفر.")
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict):
+            config = {}
+
+        previous_channel_id = int(
+            config.get("welcome_panel_channel_id")
+            or config.get("welcome_channel_id")
+            or 0
+        )
+        previous_message_id = int(config.get("welcome_panel_message_id", 0) or 0)
+        if previous_channel_id and previous_channel_id != channel.id:
+            previous_channel = guild.get_channel(previous_channel_id)
+            if isinstance(previous_channel, discord.TextChannel):
+                previous_message = None
+                if previous_message_id:
+                    try:
+                        previous_message = await previous_channel.fetch_message(previous_message_id)
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                        previous_message = None
+                if previous_message is None:
+                    try:
+                        async for candidate in previous_channel.history(limit=50):
+                            if candidate.author.id == self.bot.user.id and any(
+                                embed.title == "🎉 أهلاً بك في REX"
+                                for embed in candidate.embeds
+                            ):
+                                previous_message = candidate
+                                break
+                    except discord.HTTPException:
+                        pass
+                if previous_message is not None and previous_message.author.id == self.bot.user.id:
+                    try:
+                        await previous_message.delete(
+                            reason="REX owner moved the welcome panel to another channel"
+                        )
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                        self.bot.logger.warning(
+                            "Could not remove the previous REX welcome panel in guild %s",
+                            guild.id,
+                        )
+
+        config["welcome_channel_id"] = channel.id
+        config["welcome_panel_channel_id"] = channel.id
+        config["welcome_panel_message_id"] = 0
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        await self._ensure_welcome_panel(guild, config)
+
     async def _ensure_welcome_panel(self, guild: discord.Guild, config: dict) -> None:
-        """Migrate or create the persistent Arabic welcome panel without buttons."""
-        channel=guild.get_channel(int(config.get("welcome_channel_id",0) or 0))
-        if not isinstance(channel,discord.TextChannel):
+        """Create or refresh the REX welcome panel in the currently selected welcome channel."""
+        channel = guild.get_channel(int(config.get("welcome_channel_id", 0) or 0))
+        if not isinstance(channel, discord.TextChannel):
             return
-        embed=discord.Embed(
+
+        panel_channel_id = int(
+            config.get("welcome_panel_channel_id")
+            or config.get("welcome_channel_id")
+            or 0
+        )
+        message_id = int(config.get("welcome_panel_message_id", 0) or 0)
+        message = None
+
+        # If the owner changed the destination channel, clean up only our old panel.
+        if panel_channel_id and panel_channel_id != channel.id:
+            previous_channel = guild.get_channel(panel_channel_id)
+            if isinstance(previous_channel, discord.TextChannel) and message_id:
+                try:
+                    previous_message = await previous_channel.fetch_message(message_id)
+                    if (
+                        previous_message.author.id == self.bot.user.id
+                        and any(embed.title == "🎉 أهلاً بك في REX" for embed in previous_message.embeds)
+                    ):
+                        await previous_message.delete(
+                            reason="REX welcome panel moved by the server owner"
+                        )
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+            message_id = 0
+
+        embed = discord.Embed(
             title="🎉 أهلاً بك في REX",
-            description="سيرفر ماينكرافت للبقاء والقتال والحروب والتحالفات.\nنورت السيرفر، ونتمنى لك تجربة ممتعة!",
+            description=(
+                "سيرفر ماينكرافت للبقاء والقتال والحروب والتحالفات.\n"
+                "نورت السيرفر، ونتمنى لك تجربة ممتعة!"
+            ),
             colour=discord.Colour(0x7652D6),
         )
         embed.set_image(url="attachment://rex-banner.gif")
-        message=None
-        message_id=int(config.get("welcome_panel_message_id",0) or 0)
+
         if message_id:
             try:
-                message=await channel.fetch_message(message_id)
-            except (discord.NotFound,discord.Forbidden,discord.HTTPException):
-                message=None
+                message = await channel.fetch_message(message_id)
+                if message.author.id != self.bot.user.id:
+                    message = None
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                message = None
         if message is None:
             try:
                 async for candidate in channel.history(limit=60):
-                    if candidate.author.id==self.bot.user.id and any(
-                        item.title and ("WELCOME TO REX" in item.title or "أهلاً بك في REX" in item.title)
+                    if candidate.author.id == self.bot.user.id and any(
+                        item.title == "🎉 أهلاً بك في REX"
                         for item in candidate.embeds
                     ):
-                        message=candidate
+                        message = candidate
                         break
             except discord.HTTPException:
-                self.bot.logger.warning("Could not scan the existing REX welcome channel")
-        banner=discord.File(
-            io.BytesIO(make_rex_gif((900,390),footer="REX • MINECRAFT • PvP")),
-            filename="rex-banner.gif"
+                self.bot.logger.warning(
+                    "Could not scan the selected REX welcome channel in guild %s",
+                    guild.id,
+                )
+
+        banner = discord.File(
+            io.BytesIO(make_rex_gif((900, 390), footer="REX • MINECRAFT • PvP")),
+            filename="rex-banner.gif",
         )
         if message:
-            await message.edit(embed=embed,attachments=[banner],view=None)
+            await message.edit(embed=embed, attachments=[banner], view=None)
         else:
-            message=await channel.send(
-                embed=embed,file=banner,
-                allowed_mentions=discord.AllowedMentions.none()
+            message = await channel.send(
+                embed=embed,
+                file=banner,
+                allowed_mentions=discord.AllowedMentions.none(),
             )
-        config["welcome_panel_message_id"]=message.id
-        await self.bot.db.set_setting(guild.id,"rex_setup_config",config)
+        config["welcome_panel_message_id"] = message.id
+        config["welcome_panel_channel_id"] = channel.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
 
     async def _ensure_admin_panel(self, guild: discord.Guild, config: dict) -> None:
         """Create or refresh the private admin-only REX control panel on existing servers."""
@@ -2522,8 +2722,8 @@ class GameCommunityCog(commands.Cog):
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث الأيقونة وصورة الحساب والبانر المتحرك من الشعار الموجود.\n"
-                "👋 **تجربة الترحيب:** ينشر نموذجاً متحركاً بصورتك واسمك دون تسجيل.\n"
-                "📝 **إضافة الأسئلة:** فعّل أسئلة الاختيار الجاهزة للغة ونسخة ماينكرافت والجهاز وصناعة المحتوى.\n"
+                "👋 **تحديد روم الترحيب:** اختر القناة التي تستقبل بطاقات الأعضاء الجدد.\n"
+                "📝 **أسئلة دخول Discord:** تنشئ أسئلة اللغة والنسخة والجهاز داخل شاشة الانضمام الأصلية في Discord.\n"
                 "لا تُحذف القنوات العادية. زر إزالة الإنجليزية يحذف القسم الإنجليزي المخصص فقط بعد التأكيد."
             ),
             colour=discord.Colour(0x7652D6),
@@ -2785,27 +2985,44 @@ class GameCommunityCog(commands.Cog):
         except (discord.Forbidden, discord.HTTPException):
             self.bot.logger.warning("Could not apply REX safety defaults in guild %s", guild.id)
 
+        old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        previous_welcome_channel = guild.get_channel(
+            int(old_config.get("welcome_channel_id", 0) or 0)
+        ) if isinstance(old_config, dict) else None
+        welcome_channel_id = (
+            previous_welcome_channel.id
+            if isinstance(previous_welcome_channel, discord.TextChannel)
+            else channel_map["welcome"].id
+        )
         config = {
             "owner_role_id": owner_role.id,
             "member_role_id": member_role.id, "pvp_role_id": pvp_role.id, "war_role_id": war_role.id,
             "moderator_role_id": moderator_role.id, "admin_role_id": admin_role.id,
-            "welcome_channel_id": channel_map["welcome"].id,
+            "welcome_channel_id": welcome_channel_id,
             "ticket_category_id": categories["support"].id,
             "mod_log_channel_id": channel_map["mod-log"].id,
             "join_log_channel_id": channel_map["join-leave-log"].id,
             "ticket_panel_channel_id": channel_map["open-a-ticket"].id,
             "admin_panel_channel_id": channel_map["admin-panel"].id,
             "onboarding_role_ids": {key: role.id for key, role in onboarding_roles.items()},
-            "join_questions_enabled": True,
+            "join_questions_enabled": bool(old_config.get("native_onboarding_enabled", False)) if isinstance(old_config, dict) else False,
             "legacy_member_role_id": 0,
             "community_category_id": categories["community"].id,
             "pvp_category_id": categories["pvp"].id,
         }
-        old_config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
-        for preserved_key in ("ticket_panel_message_id","admin_panel_message_id","welcome_panel_message_id","onboarding_questions"):
-            if old_config.get(preserved_key):
-                config[preserved_key]=old_config[preserved_key]
-        if "english_channels_enabled" in old_config:
+        preserved_keys = (
+            "ticket_panel_message_id", "admin_panel_message_id",
+            "welcome_panel_message_id", "welcome_panel_channel_id",
+            "onboarding_questions", "native_onboarding_enabled",
+            "native_onboarding_prompt_ids", "native_onboarding_default_channel_ids",
+            "custom_welcome_message", "custom_welcome_title",
+            "custom_welcome_server_name", "custom_welcome_image_enabled",
+            "custom_welcome_background_extension",
+        )
+        for preserved_key in preserved_keys:
+            if isinstance(old_config, dict) and old_config.get(preserved_key) is not None:
+                config[preserved_key] = old_config[preserved_key]
+        if isinstance(old_config, dict) and "english_channels_enabled" in old_config:
             config["english_channels_enabled"] = old_config["english_channels_enabled"]
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
         await self.ensure_join_language_spaces(guild, config)
@@ -2817,7 +3034,7 @@ class GameCommunityCog(commands.Cog):
                 "🇸🇦 **تحويل السيرفر للعربية:** يغيّر أسماء أقسام وقنوات ورتب REX فقط.\n"
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث أيقونة السيرفر وصورة الحساب والبانر المتحرك للبوت.\n"
-                "📝 **إضافة الأسئلة:** فعّل أسئلة الاختيار الجاهزة للغة ونسخة ماينكرافت والجهاز وصناعة المحتوى.\n"
+                "📝 **أسئلة دخول Discord:** فعّل أسئلة اللغة ونسخة Minecraft والجهاز وصناعة المحتوى في شاشة الانضمام الأصلية.\n"
                 "لن تُحذف القنوات أو الرتب عند استخدام هذه الأزرار."
             ),
             colour=discord.Colour(0x7652D6)
@@ -3160,8 +3377,8 @@ class GameCommunityCog(commands.Cog):
                     f"🚨 تنبيه حماية: دخل {len(joins)} أعضاء خلال 20 ثانية. راجع سجل الانضمام.")
                 joins.clear()
 
-        # REX questions are enabled for configured REX servers only; ordinary servers get a welcome card.
-        questions_enabled = bool(config.get("join_questions_enabled", bool(config)))
+        # The Discord-native Onboarding flow assigns the member and choice roles before access to the community.
+        questions_enabled = bool(config.get("native_onboarding_enabled"))
         member_role_id = int(config.get("member_role_id", 0) or 0)
         member_role = member.guild.get_role(member_role_id) if member_role_id else None
         if not questions_enabled and member_role and member_role not in member.roles:
@@ -3200,8 +3417,8 @@ class GameCommunityCog(commands.Cog):
                     f"يا هلا {member.mention}، نورت سيرفر {server_display_name}! نتمنى لك وقتًا ممتعًا."
                 )
             image_caption = welcome_text.replace(member.mention, f"@{member.display_name}")[:110] or f"مرحبًا بك في {server_display_name}!"
-            if questions_enabled:
-                welcome_text += "\n\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
+            if questions_enabled and config.get("native_onboarding_enabled"):
+                welcome_text += "\n\n📝 أكمل أسئلة الانضمام التي تظهر لك من Discord قبل دخول قنوات المجتمع."
             card=discord.Embed(
                 title=welcome_title,
                 description=welcome_text,
@@ -3218,7 +3435,7 @@ class GameCommunityCog(commands.Cog):
                     content=member.mention,
                     embed=card,
                     file=welcome_file,
-                    view=RexJoinQuestionsView(self.bot) if questions_enabled else None,
+                    view=None,
                     allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
                 )
                 self.bot.logger.info("REX animated welcome sent for member %s in guild %s",member.id,member.guild.id)
@@ -4080,6 +4297,347 @@ class GameCommunityCog(commands.Cog):
             result += "\n\n**ملاحظات:**\n" + "\n".join(f"• {item}" for item in problems[:8])
         return result
 
+    async def configure_minecraft_native_onboarding(self, guild: discord.Guild) -> str:
+        """Configure Discord's own first-join Onboarding flow for the REX Minecraft server."""
+        if "COMMUNITY" not in getattr(guild, "features", []):
+            raise RuntimeError(
+                "لا يمكن تشغيل أسئلة الانضمام الأصلية قبل تفعيل Community في Discord.\n"
+                "افتح إعدادات السيرفر > تفعيل المجتمع (Enable Community)، وأكمل خطوات Discord، "
+                "ثم اضغط زر «تفعيل أسئلة دخول Discord» من لوحة إدارة REX أو شغّل /onboarding_minecraft مرة أخرى."
+            )
+
+        bot_member = guild.me
+        if bot_member is None or not (
+            bot_member.guild_permissions.manage_guild
+            and bot_member.guild_permissions.manage_roles
+            and bot_member.guild_permissions.manage_channels
+        ):
+            raise RuntimeError(
+                "البوت يحتاج Manage Server وManage Roles وManage Channels لإعداد Onboarding الأصلي."
+            )
+
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict):
+            config = {}
+        config.setdefault("english_channels_enabled", True)
+
+        roles = await self.ensure_join_language_spaces(guild, config)
+        role_ids = config.get("onboarding_role_ids", {})
+        member_role = guild.get_role(int(config.get("member_role_id", 0) or 0))
+        if member_role is None or not isinstance(role_ids, dict):
+            raise RuntimeError("رتب REX غير مكتملة. أعد تجهيز سيرفر REX أولاً.")
+
+        start_category = discord.utils.get(
+            guild.categories, name=CHANNELS["start"]["category"]
+        )
+        if start_category is None:
+            start_category = discord.utils.get(
+                guild.categories, name=f"{CATEGORY_EMOJIS['01 • START HERE']}・{AR_CATEGORY_NAMES['01 • START HERE']}"
+            )
+        if start_category is None:
+            start_category = await guild.create_category(
+                CHANNELS["start"]["category"],
+                overwrites={
+                    guild.default_role: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=False,
+                    ),
+                    bot_member: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        manage_channels=True,
+                        attach_files=True,
+                        embed_links=True,
+                    ),
+                },
+                reason="REX إعداد قنوات Discord Onboarding",
+            )
+
+        async def ensure_default_channel(
+            name: str,
+            *,
+            allow_send: bool,
+            topic: str,
+            existing: discord.TextChannel | None = None,
+        ) -> discord.TextChannel:
+            channel = existing
+            if not isinstance(channel, discord.TextChannel):
+                channel = discord.utils.get(start_category.text_channels, name=name)
+            if channel is None:
+                overwrites = {
+                    guild.default_role: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=allow_send,
+                        send_messages_in_threads=allow_send,
+                        create_public_threads=allow_send,
+                        attach_files=allow_send,
+                        embed_links=allow_send,
+                    ),
+                    bot_member: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        send_messages_in_threads=True,
+                        manage_channels=True,
+                        manage_messages=True,
+                        attach_files=True,
+                        embed_links=True,
+                    ),
+                }
+                channel = await guild.create_text_channel(
+                    name,
+                    category=start_category,
+                    topic=topic[:1024],
+                    overwrites=overwrites,
+                    reason="REX إنشاء قناة افتراضية لأسئلة الانضمام في Discord",
+                )
+            else:
+                await channel.set_permissions(
+                    guild.default_role,
+                    view_channel=True,
+                    read_message_history=True,
+                    send_messages=allow_send,
+                    send_messages_in_threads=allow_send,
+                    create_public_threads=allow_send,
+                    attach_files=allow_send,
+                    embed_links=allow_send,
+                    reason="REX إعداد قناة افتراضية لأسئلة الانضمام",
+                )
+            if not channel.permissions_for(guild.default_role).view_channel:
+                raise RuntimeError(f"قناة {channel.name} ليست ظاهرة للأعضاء الجدد.")
+            if allow_send and not channel.permissions_for(guild.default_role).send_messages:
+                raise RuntimeError(f"قناة {channel.name} لا تسمح لـ @everyone بالكتابة.")
+            return channel
+
+        welcome_id = int(config.get("welcome_channel_id", 0) or 0)
+        welcome_channel = guild.get_channel(welcome_id) if welcome_id else None
+        if not isinstance(welcome_channel, discord.TextChannel):
+            welcome_channel = discord.utils.get(
+                start_category.text_channels, name="welcome"
+            ) or discord.utils.get(start_category.text_channels, name="👋・الترحيب")
+        if not isinstance(welcome_channel, discord.TextChannel):
+            welcome_channel = await guild.create_text_channel(
+                "👋・الترحيب",
+                category=start_category,
+                overwrites={
+                    guild.default_role: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=False,
+                    ),
+                    bot_member: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        attach_files=True,
+                        embed_links=True,
+                        manage_channels=True,
+                    ),
+                },
+                reason="REX إنشاء قناة الترحيب الافتراضية",
+            )
+        # Keep the chosen welcome destination public and readable by new members.
+        await welcome_channel.set_permissions(
+            guild.default_role,
+            view_channel=True,
+            read_message_history=True,
+            send_messages=False,
+            reason="REX إظهار روم الترحيب للأعضاء الجدد",
+        )
+        config["welcome_channel_id"] = welcome_channel.id
+
+        welcome_rules = await ensure_default_channel(
+            "📜・قوانين-المجتمع",
+            allow_send=False,
+            topic="قوانين مجتمع Minecraft REX.",
+        )
+        open_specs = [
+            ("💬・الدردشة-العامة", "الدردشة العامة لأعضاء مجتمع REX."),
+            ("👋・التعارف", "عرّف بنفسك وتعرف على بقية اللاعبين."),
+            ("⛏️・أسئلة-ماينكرافت", "أسئلة Minecraft والمساعدة التقنية."),
+            ("🤝・البحث-عن-لاعبين", "ابحث عن لاعبين وفريق للعب."),
+            ("🖼️・صور-ومقاطع", "شارك صورك ومقاطعك من Minecraft."),
+        ]
+        open_channels = []
+        for name, topic in open_specs:
+            open_channels.append(
+                await ensure_default_channel(name, allow_send=True, topic=topic)
+            )
+
+        default_channels = [welcome_channel, welcome_rules, *open_channels]
+        default_channel_ids = [str(channel.id) for channel in default_channels]
+        sendable_default_channels = [
+            channel
+            for channel in default_channels
+            if channel.permissions_for(guild.default_role).send_messages
+        ]
+        if len(default_channels) < 7 or len(sendable_default_channels) < 5:
+            raise RuntimeError(
+                "متطلبات Discord لم تكتمل: يلزم 7 قنوات افتراضية على الأقل، "
+                "منها 5 قنوات تسمح لـ @everyone بالكتابة."
+            )
+
+        language_ar = guild.get_role(int(role_ids.get("language_ar", 0) or 0))
+        language_en = guild.get_role(int(role_ids.get("language_en", 0) or 0))
+        edition_bedrock = guild.get_role(int(role_ids.get("edition_bedrock", 0) or 0))
+        edition_java = guild.get_role(int(role_ids.get("edition_java", 0) or 0))
+        device_mobile = guild.get_role(int(role_ids.get("device_mobile", 0) or 0))
+        device_pc = guild.get_role(int(role_ids.get("device_pc", 0) or 0))
+        device_console = guild.get_role(int(role_ids.get("device_console", 0) or 0))
+        creator = guild.get_role(int(role_ids.get("creator", 0) or 0))
+        needed_roles = [
+            language_ar, language_en, edition_bedrock, edition_java,
+            device_mobile, device_pc, device_console, creator,
+        ]
+        if any(role is None for role in needed_roles):
+            raise RuntimeError("بعض رتب أسئلة Minecraft غير موجودة. أعد إعداد REX.")
+
+        # Discord requires unique snowflake-style IDs when creating onboarding prompts/options.
+        epoch_ms = int(time.time() * 1000) - 1420070400000
+        snowflake_counter = 0
+
+        def new_snowflake() -> str:
+            nonlocal snowflake_counter
+            snowflake_counter += 1
+            return str((epoch_ms << 22) | ((guild.id & 0x3FF) << 12) | snowflake_counter)
+
+        member_role_id = str(member_role.id)
+
+        def option(title: str, description: str, emoji: str, extra_role=None) -> dict:
+            selected_roles = [member_role_id]
+            if extra_role is not None:
+                selected_roles.append(str(extra_role.id))
+            return {
+                "id": new_snowflake(),
+                "title": title,
+                "description": description,
+                "emoji_id": None,
+                "emoji_name": emoji,
+                "emoji_animated": False,
+                "role_ids": selected_roles,
+                "channel_ids": [],
+            }
+
+        rex_prompts = [
+            {
+                "id": new_snowflake(),
+                "title": "وش اللغة اللي تفضلها؟",
+                "options": [
+                    option("العربية", "قنوات المجتمع باللغة العربية", "🗣️", language_ar),
+                    option("English", "English community channels", "🌐", language_en),
+                ],
+                "single_select": True,
+                "required": True,
+                "in_onboarding": True,
+                "type": 0,
+            },
+            {
+                "id": new_snowflake(),
+                "title": "أي نسخة Minecraft تلعب؟",
+                "options": [
+                    option("Bedrock", "الجوال والكونسول ونسخة Bedrock", "🧱", edition_bedrock),
+                    option("Java", "نسخة Minecraft Java للكمبيوتر", "☕", edition_java),
+                ],
+                "single_select": True,
+                "required": True,
+                "in_onboarding": True,
+                "type": 0,
+            },
+            {
+                "id": new_snowflake(),
+                "title": "على أي جهاز تلعب Minecraft؟",
+                "options": [
+                    option("جوال أو تابلت", "Android أو iPhone أو Tablet", "📱", device_mobile),
+                    option("كمبيوتر", "Windows أو macOS أو Linux", "🖥️", device_pc),
+                    option("كونسول", "PlayStation أو Xbox أو Switch", "🎮", device_console),
+                ],
+                "single_select": True,
+                "required": True,
+                "in_onboarding": True,
+                "type": 0,
+            },
+            {
+                "id": new_snowflake(),
+                "title": "هل تصنع محتوى عن Minecraft؟",
+                "options": [
+                    option("نعم، أصنع محتوى", "أصور أو أبث أو أنشر مقاطع", "📸", creator),
+                    option("لا، ألعب فقط", "أريد اللعب والمشاركة فقط", "🎮"),
+                ],
+                "single_select": True,
+                "required": True,
+                "in_onboarding": True,
+                "type": 0,
+            },
+        ]
+
+        onboarding_get_route = Route(
+            "GET",
+            "/guilds/{guild_id}/onboarding",
+            guild_id=guild.id,
+        )
+        current_onboarding = await self.bot.http.request(onboarding_get_route)
+        current_prompts = (
+            current_onboarding.get("prompts", [])
+            if isinstance(current_onboarding, dict)
+            else []
+        )
+        old_rex_prompt_ids = {
+            str(value)
+            for value in config.get("native_onboarding_prompt_ids", [])
+        }
+        retained_prompts = [
+            prompt
+            for prompt in current_prompts
+            if isinstance(prompt, dict)
+            and str(prompt.get("id", "")) not in old_rex_prompt_ids
+            and not str(prompt.get("title", "")).startswith("REX-MC:")
+        ]
+        if len(retained_prompts) + len(rex_prompts) > 5:
+            raise RuntimeError(
+                "يوجد في إعدادات Discord أكثر من سؤال محفوظ. لا أريد حذف أسئلتك القديمة؛ "
+                "احذف أو انقل سؤالًا من إعدادات Onboarding ثم أعد تشغيل الأمر. الحد الأقصى 5 أسئلة."
+            )
+
+        # Keep the real REX question labels user-friendly while storing their IDs for safe updates.
+        payload = {
+            "prompts": retained_prompts + rex_prompts,
+            "default_channel_ids": default_channel_ids,
+            "enabled": True,
+            "mode": 0,
+        }
+        onboarding_put_route = Route(
+            "PUT",
+            "/guilds/{guild_id}/onboarding",
+            guild_id=guild.id,
+        )
+        await self.bot.http.request(
+            onboarding_put_route,
+            json=payload,
+            reason="REX إعداد أسئلة انضمام Minecraft الأصلية",
+        )
+
+        config["join_questions_enabled"] = True
+        config["native_onboarding_enabled"] = True
+        config["native_onboarding_prompt_ids"] = [
+            prompt["id"] for prompt in rex_prompts
+        ]
+        config["native_onboarding_default_channel_ids"] = [
+            channel.id for channel in default_channels
+        ]
+        config["welcome_channel_id"] = welcome_channel.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        await self._ensure_welcome_panel(guild, config)
+
+        return (
+            "✅ تم تفعيل أسئلة الانضمام الأصلية في Discord.\n"
+            "ستظهر للعضو ضمن شاشة الانضمام قبل دخوله لقنوات السيرفر، ولن يحتاج إلى الضغط على زر في رسالة الترحيب.\n"
+            "الأسئلة: اللغة • Java أو Bedrock • الجهاز • صناعة المحتوى.\n"
+            "أُعدّت 7 قنوات افتراضية، منها 5 قنوات عامة تسمح للأعضاء بالكتابة، حتى تستوفي متطلبات Discord."
+        )
+
     @app_commands.command(
         name="minecraft-setup",
         description="إنشاء أقسام وقنوات مجتمع ماينكرافت في هذا السيرفر",
@@ -4372,149 +4930,47 @@ class GameCommunityCog(commands.Cog):
 
     @app_commands.command(
         name="onboarding_minecraft",
-        description="تفعيل أسئلة دخول Minecraft ونشر لوحة اختيار اللغة ونسخة اللعبة والجهاز",
+        description="تفعيل أسئلة Minecraft في شاشة الانضمام الأصلية في Discord",
     )
     @app_commands.guild_only()
     async def onboarding_minecraft_command(
         self,
         interaction: discord.Interaction,
-        channel: discord.TextChannel,
     ):
         guild = interaction.guild
         if guild is None or interaction.user.id != guild.owner_id:
             await interaction.response.send_message(
-                "إعداد أسئلة Minecraft متاح لمالك السيرفر الأصلي فقط.",
-                ephemeral=True,
-            )
-            return
-
-        bot_member = guild.me
-        if bot_member is None or not (
-            bot_member.guild_permissions.manage_roles
-            and bot_member.guild_permissions.manage_channels
-        ):
-            await interaction.response.send_message(
-                "البوت يحتاج صلاحية Manage Roles وManage Channels لتجهيز رتب وأسئلة Minecraft.",
-                ephemeral=True,
-            )
-            return
-
-        channel_permissions = channel.permissions_for(bot_member)
-        if not channel_permissions.send_messages or not channel_permissions.embed_links:
-            await interaction.response.send_message(
-                "البوت يحتاج صلاحية Send Messages وEmbed Links في القناة المختارة.",
+                "إعداد أسئلة Minecraft الأصلية متاح لمالك السيرفر فقط.",
                 ephemeral=True,
             )
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
-            if not isinstance(config, dict):
-                config = {}
-            config["join_questions_enabled"] = True
-            config.setdefault("english_channels_enabled", True)
-
-            roles = await self.ensure_join_language_spaces(guild, config)
-            if not isinstance(roles, dict) or len(roles) < 8:
-                raise RuntimeError("لم تكتمل تهيئة رتب اللغة ونسخة اللعبة والجهاز.")
-
-            embed = discord.Embed(
-                title="⛏️ أسئلة دخول Minecraft | Minecraft Onboarding",
-                description=(
-                    "أهلاً بك في مجتمع REX!\n"
-                    "اضغط القائمة واختر لغتك، ثم أكمل الأسئلة الأربعة:\n"
-                    "• اللغة: العربية أو English\n"
-                    "• نسخة Minecraft: Bedrock أو Java\n"
-                    "• جهاز اللعب: جوال أو كمبيوتر أو كونسول\n"
-                    "• صناعة المحتوى: نعم أو لا\n\n"
-                    "ستُحفظ إجاباتك تلقائيًا، وتُمنح الرتب المناسبة وتُفتح قنوات اللغة."
-                ),
-                colour=discord.Colour(0x7652D6),
-            )
-            embed.add_field(
-                name="عدد الأسئلة",
-                value="4 أسئلة قصيرة",
-                inline=True,
-            )
-            embed.add_field(
-                name="الاختيارات",
-                value="لغة • نسخة • جهاز • محتوى",
-                inline=True,
-            )
-            embed.set_footer(
-                text="REX • Minecraft community • اختر إجاباتك بنفسك"
-            )
-
-            old_channel_id = int(
-                config.get("minecraft_onboarding_panel_channel_id", 0) or 0
-            )
-            old_message_id = int(
-                config.get("minecraft_onboarding_panel_message_id", 0) or 0
-            )
-            panel_message = None
-            old_channel = guild.get_channel(old_channel_id) if old_channel_id else None
-            if old_channel_id == channel.id and old_message_id:
-                try:
-                    panel_message = await channel.fetch_message(old_message_id)
-                    if panel_message.author.id != self.bot.user.id:
-                        panel_message = None
-                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-                    panel_message = None
-            elif isinstance(old_channel, discord.TextChannel) and old_message_id:
-                try:
-                    old_message = await old_channel.fetch_message(old_message_id)
-                    if old_message.author.id == self.bot.user.id:
-                        await old_message.delete(
-                            reason="REX owner moved the Minecraft onboarding panel"
-                        )
-                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-                    pass
-
-            if panel_message is not None:
-                await panel_message.edit(
-                    embed=embed,
-                    view=RexJoinQuestionsView(self.bot),
-                )
-                action = "تم تحديث لوحة أسئلة Minecraft"
-            else:
-                panel_message = await channel.send(
-                    embed=embed,
-                    view=RexJoinQuestionsView(self.bot),
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-                action = "تم نشر لوحة أسئلة Minecraft"
-
-            config["join_questions_enabled"] = True
-            config["minecraft_onboarding_panel_channel_id"] = channel.id
-            config["minecraft_onboarding_panel_message_id"] = panel_message.id
-            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
-
+            result = await self.configure_minecraft_native_onboarding(guild)
+            await interaction.followup.send(result, ephemeral=True)
+        except RuntimeError as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+        except discord.Forbidden as exc:
             await interaction.followup.send(
-                f"✅ {action} في {channel.mention}.\n"
-                "عند دخول عضو جديد ستظهر له أسئلة اللغة ونسخة Minecraft والجهاز، "
-                "وسيحصل على الرتب المناسبة بعد الإكمال.",
-                ephemeral=True,
-            )
-        except discord.Forbidden:
-            await interaction.followup.send(
-                "تعذر تجهيز الأسئلة بسبب صلاحيات Discord. ارفع رتبة البوت وامنحه Manage Roles وManage Channels.",
+                "رفض Discord إعداد Onboarding. تأكد من تفعيل Community ومنح البوت Manage Server وManage Roles وManage Channels.\n"
+                + str(exc)[:180],
                 ephemeral=True,
             )
         except discord.HTTPException as exc:
             self.bot.logger.exception(
-                "Minecraft onboarding setup failed in guild %s", guild.id
+                "Native Minecraft onboarding command failed in guild %s", guild.id
             )
             await interaction.followup.send(
-                f"تعذر إعداد أسئلة Minecraft: {str(exc)[:250]}",
+                f"تعذر تفعيل أسئلة الانضمام في Discord: {str(exc)[:260]}",
                 ephemeral=True,
             )
         except Exception as exc:
             self.bot.logger.exception(
-                "Minecraft onboarding setup failed in guild %s", guild.id
+                "Unexpected native Minecraft onboarding failure in guild %s", guild.id
             )
             await interaction.followup.send(
-                f"تعذر إعداد أسئلة Minecraft: {str(exc)[:250]}",
+                f"حدث خطأ أثناء إعداد أسئلة Minecraft: {str(exc)[:220]}",
                 ephemeral=True,
             )
 
