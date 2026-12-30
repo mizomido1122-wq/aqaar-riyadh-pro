@@ -248,6 +248,213 @@ def make_rex_art(size=(1024, 1024), player_name: str | None = None, avatar: byte
     return out.getvalue()
 
 
+
+def make_rex_bot_art(size=(1024, 1024)) -> bytes:
+    """Create a distinct REX guardian portrait for the bot avatar."""
+    import math
+    w, h = size
+    unit = min(w, h)
+    image = Image.new("RGB", size)
+    pixels = image.load()
+    for y in range(h):
+        for x in range(w):
+            nx = (x - w * .5) / max(1, w * .72)
+            ny = (y - h * .43) / max(1, h * .78)
+            glow = max(0.0, 1.0 - (nx * nx + ny * ny) ** .5)
+            wave = .5 + .5 * math.sin((x + y * .7) / max(1, unit * .12))
+            pixels[x, y] = (
+                min(255, int(4 + 19 * glow + 3 * wave)),
+                min(255, int(5 + 8 * glow + 2 * wave)),
+                min(255, int(17 + 76 * glow + 13 * wave)),
+            )
+    draw = ImageDraw.Draw(image, "RGBA")
+    cx, cy = w * .5, h * .49
+    # Purple energy halo and fine gold orbital marks.
+    for scale, alpha, width in ((.47, 55, 3), (.43, 105, 4), (.39, 75, 2)):
+        rr = unit * scale
+        draw.ellipse((cx-rr, cy-rr, cx+rr, cy+rr),
+                     outline=(151, 76, 255, alpha), width=max(1, unit*width//1024))
+    for i in range(36):
+        a = math.tau * i / 36
+        rr = unit * .445
+        px, py = cx + math.cos(a)*rr, cy + math.sin(a)*rr
+        r = max(2, unit//210)
+        draw.ellipse((px-r, py-r, px+r, py+r), fill=(255, 195, 91, 175))
+    # Royal hood silhouette.
+    hood = [
+        (cx, cy-unit*.47), (cx+unit*.30, cy-unit*.36),
+        (cx+unit*.40, cy-unit*.06), (cx+unit*.34, cy+unit*.32),
+        (cx+unit*.20, cy+unit*.43), (cx-unit*.20, cy+unit*.43),
+        (cx-unit*.34, cy+unit*.32), (cx-unit*.40, cy-unit*.06),
+        (cx-unit*.30, cy-unit*.36),
+    ]
+    draw.polygon(hood, fill=(7, 7, 23, 250), outline=(153, 83, 255, 255))
+    draw.line(hood + [hood[0]], fill=(219, 176, 255, 205),
+              width=max(3, unit//155), joint="curve")
+    # Armoured face plate.
+    face = [
+        (cx-unit*.22, cy-unit*.20), (cx, cy-unit*.31),
+        (cx+unit*.22, cy-unit*.20), (cx+unit*.18, cy+unit*.12),
+        (cx, cy+unit*.28), (cx-unit*.18, cy+unit*.12),
+    ]
+    draw.polygon(face, fill=(16, 13, 39, 255), outline=(255, 194, 91, 235))
+    # Glowing eyes with layered neon edges.
+    for side in (-1, 1):
+        ex = cx + side*unit*.115
+        eye = [
+            (ex-side*unit*.065, cy-unit*.055),
+            (ex+side*unit*.065, cy-unit*.035),
+            (ex+side*unit*.025, cy+unit*.012),
+            (ex-side*unit*.045, cy+unit*.005),
+        ]
+        draw.polygon(eye, fill=(105, 35, 255, 240))
+        draw.line(eye + [eye[0]], fill=(165, 222, 255, 255),
+                  width=max(2, unit//190))
+    # Mask and jaw armour.
+    draw.polygon(
+        [(cx-unit*.17,cy+unit*.09),(cx+unit*.17,cy+unit*.09),
+         (cx+unit*.12,cy+unit*.23),(cx,cy+unit*.31),
+         (cx-unit*.12,cy+unit*.23)],
+        fill=(8, 10, 25, 255), outline=(118, 71, 226, 255)
+    )
+    for offset in (-.08, 0, .08):
+        draw.line((cx+unit*offset,cy+unit*.14,cx+unit*offset*.55,cy+unit*.23),
+                  fill=(255,194,91,190), width=max(2,unit//240))
+    # Crown floating above the hood.
+    crown = [
+        (cx-unit*.25,cy-unit*.35),(cx-unit*.22,cy-unit*.49),
+        (cx-unit*.10,cy-unit*.40),(cx,cy-unit*.53),
+        (cx+unit*.10,cy-unit*.40),(cx+unit*.22,cy-unit*.49),
+        (cx+unit*.25,cy-unit*.35),
+    ]
+    draw.polygon(crown, fill=(255,185,67,255), outline=(255,236,176,255))
+    draw.rounded_rectangle((cx-unit*.25,cy-unit*.36,cx+unit*.25,cy-unit*.31),
+                           radius=max(3,unit//80), fill=(172,103,36,255),
+                           outline=(255,226,151,255), width=max(2,unit//220))
+    jewel = unit*.035
+    draw.polygon([(cx,cy-unit*.48),(cx+jewel,cy-unit*.43),
+                  (cx,cy-unit*.38),(cx-jewel,cy-unit*.43)],
+                 fill=(120,54,255,255), outline=(220,185,255,255))
+    # Small REX plaque at the base, sized for Discord's circular crop.
+    plate = (w*.27,h*.80,w*.73,h*.93)
+    draw.rounded_rectangle(plate, radius=int(unit*.045),
+                           fill=(5,6,20,235), outline=(255,192,87,235),
+                           width=max(2,unit//180))
+    title_font = _font(max(28,int(unit*.085)))
+    box = draw.textbbox((0,0),"REX",font=title_font,stroke_width=max(1,unit//300))
+    draw.text((cx-(box[2]-box[0])/2, h*.805-box[1]),"REX",
+              font=title_font,fill=(255,250,240,255),
+              stroke_width=max(1,unit//300),stroke_fill=(104,57,214,255))
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+class RexBuildPreviewView(discord.ui.View):
+    """A guarded preview. No server changes occur until the requester confirms."""
+    def __init__(self, bot, requester_id: int):
+        super().__init__(timeout=180)
+        self.bot = bot
+        self.requester_id = requester_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            await interaction.response.send_message("افتح المعاينة من داخل السيرفر.", ephemeral=True)
+            return False
+        permitted = (
+            member.id == guild.owner_id
+            or member.guild_permissions.administrator
+            or member.guild_permissions.manage_guild
+        )
+        if not permitted:
+            await interaction.response.send_message(
+                "تأكيد إنشاء السيرفر متاح لمالك السيرفر أو الإدارة التي لديها Manage Server فقط.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(
+        label="تأكيد وبناء السيرفر",
+        style=discord.ButtonStyle.success,
+        emoji="⚔️",
+        custom_id="rex:staybreaks:confirm",
+        row=0,
+    )
+    async def confirm_build(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("السيرفر غير متاح.", ephemeral=True)
+            return
+        bot_member = guild.me
+        required = (
+            "manage_guild", "manage_roles", "manage_channels",
+            "manage_messages", "moderate_members",
+        )
+        missing = [
+            name for name in required
+            if bot_member is None or not getattr(bot_member.guild_permissions, name, False)
+        ]
+        if missing:
+            await interaction.response.send_message(
+                "لا أستطيع البدء قبل منح البوت الصلاحيات التالية: "
+                + ", ".join(missing),
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message("وحدة REX غير جاهزة حاليًا.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            channels, categories = await cog.setup_rex(
+                guild, interaction.channel, interaction.user
+            )
+            extra = await cog.apply_server_defaults(guild, "stay_breaks")
+            problems = extra.get("problems", []) if isinstance(extra, dict) else []
+            try:
+                await interaction.message.edit(view=None)
+            except (discord.HTTPException, AttributeError):
+                pass
+            summary = (
+                "✅ **اكتمل بناء Stay Breaks بنمط REX.**\\n"
+                f"الأقسام الرئيسية: **{categories}** • القنوات النصية: **{channels}**\\n"
+                "تم تفعيل أسئلة الدخول، التذاكر، الرد التلقائي، الحماية، لوحة الإدارة، "
+                "السجلات وصلاحيات البوت."
+            )
+            if problems:
+                summary += "\\n\\n**ملاحظات تحتاج انتباهك:**\\n" + "\\n".join(
+                    f"• {str(problem)[:220]}" for problem in problems[:5]
+                )
+            await interaction.followup.send(summary, ephemeral=True)
+        except Exception as exc:
+            self.bot.logger.exception("Stay Breaks build failed in guild %s", guild.id)
+            try:
+                await interaction.message.edit(view=None)
+            except (discord.HTTPException, AttributeError):
+                pass
+            await interaction.followup.send(
+                f"تعذر إكمال البناء: {str(exc)[:450]}",
+                ephemeral=True,
+            )
+
+    @discord.ui.button(
+        label="إلغاء المعاينة",
+        style=discord.ButtonStyle.secondary,
+        emoji="✖️",
+        custom_id="rex:staybreaks:cancel",
+        row=0,
+    )
+    async def cancel_build(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(
+            content="تم إلغاء المعاينة. لم يتم إنشاء أو تعديل أي شيء.",
+            view=None,
+        )
+
+
 def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
                       avatar: bytes | None = None,
                       background: bytes | None = None) -> Image.Image:
@@ -1227,6 +1434,111 @@ class ServerBuildAdminPanelView(discord.ui.View):
         )
 
 
+class RexBuildPreviewView(discord.ui.View):
+    """A guarded preview. No server changes occur until the requester confirms."""
+    def __init__(self, bot, requester_id: int):
+        super().__init__(timeout=180)
+        self.bot = bot
+        self.requester_id = requester_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            await interaction.response.send_message("افتح المعاينة من داخل السيرفر.", ephemeral=True)
+            return False
+        permitted = (
+            member.id == guild.owner_id
+            or member.guild_permissions.administrator
+            or member.guild_permissions.manage_guild
+        )
+        if not permitted:
+            await interaction.response.send_message(
+                "تأكيد إنشاء السيرفر متاح لمالك السيرفر أو الإدارة التي لديها Manage Server فقط.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(
+        label="تأكيد وبناء السيرفر",
+        style=discord.ButtonStyle.success,
+        emoji="⚔️",
+        custom_id="rex:staybreaks:confirm",
+        row=0,
+    )
+    async def confirm_build(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("السيرفر غير متاح.", ephemeral=True)
+            return
+        bot_member = guild.me
+        required = (
+            "manage_guild", "manage_roles", "manage_channels",
+            "manage_messages", "moderate_members",
+        )
+        missing = [
+            name for name in required
+            if bot_member is None or not getattr(bot_member.guild_permissions, name, False)
+        ]
+        if missing:
+            await interaction.response.send_message(
+                "لا أستطيع البدء قبل منح البوت الصلاحيات التالية: "
+                + ", ".join(missing),
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message("وحدة REX غير جاهزة حاليًا.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            channels, categories = await cog.setup_rex(
+                guild, interaction.channel, interaction.user
+            )
+            extra = await cog.apply_server_defaults(guild, "stay_breaks")
+            problems = extra.get("problems", []) if isinstance(extra, dict) else []
+            try:
+                await interaction.message.edit(view=None)
+            except (discord.HTTPException, AttributeError):
+                pass
+            summary = (
+                "✅ **اكتمل بناء Stay Breaks بنمط REX.**\\n"
+                f"الأقسام الرئيسية: **{categories}** • القنوات النصية: **{channels}**\\n"
+                "تم تفعيل أسئلة الدخول، التذاكر، الرد التلقائي، الحماية، لوحة الإدارة، "
+                "السجلات وصلاحيات البوت."
+            )
+            if problems:
+                summary += "\\n\\n**ملاحظات تحتاج انتباهك:**\\n" + "\\n".join(
+                    f"• {str(problem)[:220]}" for problem in problems[:5]
+                )
+            await interaction.followup.send(summary, ephemeral=True)
+        except Exception as exc:
+            self.bot.logger.exception("Stay Breaks build failed in guild %s", guild.id)
+            try:
+                await interaction.message.edit(view=None)
+            except (discord.HTTPException, AttributeError):
+                pass
+            await interaction.followup.send(
+                f"تعذر إكمال البناء: {str(exc)[:450]}",
+                ephemeral=True,
+            )
+
+    @discord.ui.button(
+        label="إلغاء المعاينة",
+        style=discord.ButtonStyle.secondary,
+        emoji="✖️",
+        custom_id="rex:staybreaks:cancel",
+        row=0,
+    )
+    async def cancel_build(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(
+            content="تم إلغاء المعاينة. لم يتم إنشاء أو تعديل أي شيء.",
+            view=None,
+        )
+
+
 class GameCommunityCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -1681,7 +1993,9 @@ class GameCommunityCog(commands.Cog):
         # Reuse REX artwork already built into this bot for both the icon and animated profile banner.
         icon_data = make_rex_art((1024,1024))
         signature = hashlib.sha256(icon_data).hexdigest()
-        banner_data = make_rex_gif((800,300), footer="REX • MINECRAFT • PvP")
+        bot_icon_data = make_rex_bot_art((1024,1024))
+        bot_signature = hashlib.sha256(bot_icon_data).hexdigest()
+        banner_data = make_rex_gif((800,300), footer="REX • STAY BREAKS • MINECRAFT")
         banner_signature = hashlib.sha256(banner_data).hexdigest()
         result = {
             "server_icon": False,
@@ -1704,10 +2018,10 @@ class GameCommunityCog(commands.Cog):
         if update_bot_avatar and self.bot.user is not None:
             if force or not self._bot_avatar_updated:
                 stored_bot = await self.bot.db.get_setting(guild.id,"rex_bot_avatar_signature")
-                if force or stored_bot != signature:
+                if force or stored_bot != bot_signature:
                     try:
-                        await self.bot.user.edit(avatar=icon_data)
-                        await self.bot.db.set_setting(guild.id,"rex_bot_avatar_signature",signature)
+                        await self.bot.user.edit(avatar=bot_icon_data)
+                        await self.bot.db.set_setting(guild.id,"rex_bot_avatar_signature",bot_signature)
                         result["bot_avatar"] = True
                     except (discord.Forbidden,discord.HTTPException,ValueError):
                         self.bot.logger.exception("Could not update the global REX bot avatar")
@@ -1734,13 +2048,13 @@ class GameCommunityCog(commands.Cog):
 
             # The Discord application icon is separate from the bot avatar and profile banner.
             stored_app = await self.bot.db.get_setting(guild.id,"rex_application_icon_signature")
-            if force or stored_app != signature:
+            if force or stored_app != bot_signature:
                 try:
                     application = self.bot.application
                     if application is None:
                         application = await self.bot.application_info()
-                    await application.edit(icon=icon_data,reason="REX application icon branding")
-                    await self.bot.db.set_setting(guild.id,"rex_application_icon_signature",signature)
+                    await application.edit(icon=bot_icon_data,reason="REX application icon branding")
+                    await self.bot.db.set_setting(guild.id,"rex_application_icon_signature",bot_signature)
                     result["application_icon"] = True
                 except (discord.Forbidden,discord.HTTPException,ValueError,AttributeError):
                     self.bot.logger.exception("Could not update the REX Discord application icon")
@@ -2100,10 +2414,14 @@ class GameCommunityCog(commands.Cog):
 
         # Refresh the REX server icon and the bot's own Discord profile avatar.
         await self.refresh_rex_branding(guild,force=True,update_bot_avatar=True)
-        if guild.name != REX:
-            await guild.edit(name=REX,verification_level=discord.VerificationLevel.high,
-                             explicit_content_filter=discord.ContentFilter.all_members,
-                             reason="REX Minecraft PvP server setup")
+        try:
+            await guild.edit(
+                verification_level=discord.VerificationLevel.high,
+                explicit_content_filter=discord.ContentFilter.all_members,
+                reason="REX Minecraft PvP server safety defaults",
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.warning("Could not apply REX safety defaults in guild %s", guild.id)
 
         config = {
             "owner_role_id": owner_role.id,
@@ -2125,6 +2443,8 @@ class GameCommunityCog(commands.Cog):
         for preserved_key in ("ticket_panel_message_id","admin_panel_message_id","welcome_panel_message_id","onboarding_questions"):
             if old_config.get(preserved_key):
                 config[preserved_key]=old_config[preserved_key]
+        if "english_channels_enabled" in old_config:
+            config["english_channels_enabled"] = old_config["english_channels_enabled"]
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
         await self.ensure_join_language_spaces(guild, config)
 
@@ -2834,21 +3154,98 @@ class GameCommunityCog(commands.Cog):
         if config:
             await self._log(member.guild, f"📤 غادر {member.display_name} السيرفر.")
 
+
+    def _stay_breaks_preview(self):
+        embed = discord.Embed(
+            title="👑 معاينة Stay Breaks • REX",
+            description=(
+                "هذه معاينة كاملة قبل التنفيذ. **لن يتغير السيرفر حتى تضغط زر التأكيد.**\\n"
+                "سأجهّز السيرفر الحالي، وأحافظ على اسمه والقنوات الموجودة، ولن أحذف أي قناة أو رتبة."
+            ),
+            colour=discord.Colour(0x7B45F4),
+        )
+        embed.add_field(
+            name="🏰 هيكل السيرفر",
+            value="5 أقسام رئيسية • 21 قناة نصية • 3 قنوات صوتية • 14 رتبة أساسية",
+            inline=False,
+        )
+        embed.add_field(
+            name="⚙️ الأنظمة",
+            value=(
+                "أسئلة دخول تفاعلية • اختيار اللغة ونسخة Minecraft والجهاز • "
+                "نظام تذاكر خاص • رد تلقائي بعد 10 ثوانٍ • سجلات الإدارة • "
+                "حماية السبام والمنشنات مع Timeout تدريجي • لوحة تحكم خاصة • "
+                "صلاحيات البوت في الرومات"
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="✨ الهوية البصرية",
+            value="أيقونة سيرفر REX • صورة مميزة لحساب البوت • بانر GIF متحرك • بطاقات ترحيب وتذاكر متناسقة",
+            inline=False,
+        )
+        embed.add_field(
+            name="🔒 قبل التنفيذ",
+            value=(
+                "يُعاد استخدام الموجود وتُنشأ العناصر الناقصة فقط. "
+                "لا حذف تلقائي للقنوات أو الرتب. يحتاج البوت صلاحيات إدارة القنوات والرتب والرسائل والـ Timeout."
+            ),
+            inline=False,
+        )
+        embed.set_thumbnail(url="attachment://rex-server-icon.png")
+        embed.set_image(url="attachment://rex-preview.gif")
+        bot_embed = discord.Embed(
+            title="🛡️ صورة حساب البوت • REX",
+            description="هوية منفصلة للبوت، بألوان بنفسجية وذهبية متناسقة مع شعار السيرفر.",
+            colour=discord.Colour(0x7B45F4),
+        )
+        bot_embed.set_image(url="attachment://rex-bot-avatar.png")
+        files = [
+            discord.File(io.BytesIO(make_rex_gif((900, 390), footer="STAY BREAKS • REX • FULL SYSTEM")),
+                         filename="rex-preview.gif"),
+            discord.File(io.BytesIO(make_rex_art((512, 512))), filename="rex-server-icon.png"),
+            discord.File(io.BytesIO(make_rex_bot_art((512, 512))), filename="rex-bot-avatar.png"),
+        ]
+        return [embed, bot_embed], files, RexBuildPreviewView(self.bot, 0)
+
+    async def _send_stay_breaks_preview(self, destination, requester_id: int):
+        embeds, files, view = self._stay_breaks_preview()
+        view.requester_id = requester_id
+        await destination.send(
+            embeds=embeds,
+            files=files,
+            view=view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    async def _respond_stay_breaks_preview(self, interaction: discord.Interaction):
+        embeds, files, view = self._stay_breaks_preview()
+        view.requester_id = interaction.user.id
+        await interaction.response.send_message(
+            embeds=embeds,
+            files=files,
+            view=view,
+            ephemeral=True,
+        )
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
         await self._handle_ticket_auto_reply(message)
         text = message.content.strip().casefold()
-        if text in {"سوي سيرفر ماينكرافت", "سوي سيرفر ماينكرافت بس", "setup rex"}:
-            if not isinstance(message.author, discord.Member) or not message.author.guild_permissions.manage_guild:
+        if text in {"stay breaks", "staybreaks", "stay_breaks", "ستاى بريكس",
+                    "سوي سيرفر ماينكرافت", "سوي سيرفر ماينكرافت بس", "setup rex"}:
+            if not isinstance(message.author, discord.Member) or not (
+                message.author.guild_permissions.administrator
+                or message.author.guild_permissions.manage_guild
+            ):
                 return
             try:
-                await message.channel.send("⚔️ بدأت تجهيز **REX**. سأُنشئ أقسام Minecraft والحماية والترحيب والتذاكر.")
-                await self.setup_rex(message.guild, message.channel, message.author)
+                await self._send_stay_breaks_preview(message.channel, message.author.id)
             except Exception as exc:
-                self.bot.logger.exception("REX setup from chat message failed")
-                await message.channel.send(f"تعذر تجهيز REX: {str(exc)[:250]}")
+                self.bot.logger.exception("Stay Breaks preview failed")
+                await message.channel.send(f"تعذر عرض المعاينة: {str(exc)[:250]}")
             return
 
         await self._enforce_server_security(message)
@@ -2859,21 +3256,17 @@ class GameCommunityCog(commands.Cog):
             content = (message.content or "[رسالة بدون نص]")[:300]
             await self._log(message.guild, f"🧾 حذف رسالة من **{message.author}** في {message.channel.mention}: {discord.utils.escape_markdown(content)}")
 
-    @app_commands.command(name="setup_rex", description="إنشاء وتجهيز سيرفر Minecraft REX بالكامل")
+    @app_commands.command(name="setup_rex", description="معاينة بناء سيرفر REX قبل التأكيد")
     @app_commands.guild_only()
     @app_commands.checks.has_permissions(manage_guild=True, manage_channels=True, manage_roles=True)
     async def setup_rex_command(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            channels, categories = await self.setup_rex(interaction.guild, interaction.channel, interaction.user)
-            await interaction.followup.send(
-                f"اكتمل تجهيز **REX**. تم إعداد {categories} أقسام و{channels} قناة نصية، "
-                "مع رتب التسجيل والترحيب والتذاكر والحماية الأساسية.",
-                ephemeral=True
-            )
-        except Exception as exc:
-            self.bot.logger.exception("REX slash setup failed")
-            await interaction.followup.send(f"تعذر تجهيز REX: {str(exc)[:500]}", ephemeral=True)
+        await self._respond_stay_breaks_preview(interaction)
+
+    @app_commands.command(name="stay_breaks", description="معاينة إنشاء Stay Breaks بأنظمة REX قبل التأكيد")
+    @app_commands.guild_only()
+    @app_commands.checks.has_permissions(manage_guild=True, manage_channels=True, manage_roles=True)
+    async def stay_breaks_command(self, interaction: discord.Interaction):
+        await self._respond_stay_breaks_preview(interaction)
 
 
 async def setup(bot):
