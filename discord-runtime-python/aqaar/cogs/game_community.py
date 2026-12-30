@@ -1181,7 +1181,12 @@ class RexAdminPanelView(discord.ui.View):
         try:
             member=interaction.user
             avatar=await member.display_avatar.read()
-            image=make_welcome_art(member,avatar)
+            cog=self.bot.get_cog("GameCommunityCog")
+            background=await cog._load_custom_welcome_background(channel) if cog else None
+            server_name=str(config.get("custom_welcome_server_name") or interaction.guild.name)
+            caption=str(config.get("custom_welcome_message") or "نورت {server}!")
+            caption=caption.replace("{name}",member.display_name).replace("{server}",server_name).replace("{mention}",f"@{member.display_name}")
+            image=make_welcome_art(member,avatar,background,caption,server_name)
             embed=discord.Embed(
                 title="🎉 معاينة الترحيب",
                 description="هذه تجربة فقط. عند دخول عضو جديد ستظهر صورته واسمه تلقائياً، دون بدء تسجيل أو طلب إجابات.",
@@ -1209,6 +1214,40 @@ class RexAdminPanelView(discord.ui.View):
             await interaction.followup.send("حدث خطأ أثناء تجهيز تجربة الترحيب.",ephemeral=True)
 
 
+
+    @discord.ui.button(
+        label="إعداد صورة الترحيب",
+        style=discord.ButtonStyle.primary,
+        emoji="🎞️",
+        custom_id="rex:admin:welcome_image_setup",
+        row=2,
+    )
+    async def configure_welcome_image(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        config = await self.bot.db.get_setting(
+            interaction.guild_id, "rex_setup_config"
+        ) or {}
+        channel_id = int(config.get("welcome_channel_id", 0) or 0)
+        channel = interaction.guild.get_channel(channel_id)
+        server_name = str(
+            config.get("custom_welcome_server_name") or interaction.guild.name
+        )
+        status = "مضبوطة" if isinstance(channel, discord.TextChannel) else "غير محددة"
+        await interaction.response.send_message(
+            "**إعداد صورة الترحيب المتحركة**\n"
+            "1. شغّل الأمر /welcome_image وارفع ملف GIF أو WEBP أو صورة عادية.\n"
+            "2. اكتب اسم السيرفر الذي تريد ظهوره على التصميم، ورسالة الترحيب.\n"
+            "3. سيضع البوت صورة كل عضو واسمه تلقائيًا، ويحتفظ بحركة الخلفية.\n\n"
+            f"اسم السيرفر الحالي: **{discord.utils.escape_markdown(server_name)}**\n"
+            f"قناة الترحيب: **{status}**\n"
+            "الخلفية تُحفظ لهذا السيرفر فقط.",
+            ephemeral=True,
+        )
 
     @discord.ui.button(
         label="إضافة الأسئلة",
@@ -2837,23 +2876,26 @@ class GameCommunityCog(commands.Cog):
                 avatar=await member.display_avatar.read()
             except discord.HTTPException:
                 self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
-            welcome_title = str(config.get("custom_welcome_title") or ("🎉 عضو جديد انضم إلى REX!" if config else "🎉 أهلاً بك في السيرفر!")).replace("{server}", member.guild.name)
+            server_display_name = str(
+                config.get("custom_welcome_server_name") or member.guild.name
+            ).strip()[:40] or member.guild.name
+            welcome_title = str(
+                config.get("custom_welcome_title") or "🎉 أهلاً بك في {server}!"
+            ).replace("{server}", server_display_name)
             custom_message = str(config.get("custom_welcome_message") or "").strip()
             if custom_message:
                 welcome_text = (
                     custom_message.replace("{name}", member.display_name)
                     .replace("{mention}", member.mention)
-                    .replace("{server}", member.guild.name)
+                    .replace("{server}", server_display_name)
                 )
                 if member.mention not in welcome_text:
                     welcome_text += f" {member.mention}"
             else:
                 welcome_text = (
-                    f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
-                    if config else
-                    f"يا هلا {member.mention}، نورت سيرفر {member.guild.name}! نتمنى لك وقتًا ممتعًا."
+                    f"يا هلا {member.mention}، نورت سيرفر {server_display_name}! نتمنى لك وقتًا ممتعًا."
                 )
-            image_caption = welcome_text.replace(member.mention, f"@{member.display_name}")[:110] or f"مرحبًا بك في {member.guild.name}!"
+            image_caption = welcome_text.replace(member.mention, f"@{member.display_name}")[:110] or f"مرحبًا بك في {server_display_name}!"
             if questions_enabled:
                 welcome_text += "\n\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
             card=discord.Embed(
@@ -2865,7 +2907,7 @@ class GameCommunityCog(commands.Cog):
             card.set_image(url="attachment://rex-welcome.gif")
             try:
                 welcome_file=discord.File(
-                    io.BytesIO(make_welcome_art(member,avatar,background,image_caption)),
+                    io.BytesIO(make_welcome_art(member,avatar,background,image_caption,server_display_name)),
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
@@ -3786,84 +3828,148 @@ class GameCommunityCog(commands.Cog):
             return
         await self._respond_stay_breaks_preview(interaction)
 
-    @app_commands.command(name="welcome_image", description="رفع خلفية الترحيب التي تظهر مع صورة العضو واسمه")
+    @app_commands.command(
+        name="welcome_image",
+        description="ارفع خلفية ترحيب متحركة وسيضيف البوت صورة العضو واسمه تلقائيًا",
+    )
     @app_commands.guild_only()
     @app_commands.describe(
-        image="ارفع صورة الخلفية التي تريد استخدامها في بطاقة الترحيب",
-        message="النص الذي يظهر أسفل اسم العضو. يمكنك استخدام {name} و{server} و{mention}",
+        image="ارفع GIF متحركًا أو WEBP أو PNG أو JPG لخلفية الترحيب",
+        server_name="اسم السيرفر الذي سيظهر على بطاقة الترحيب",
+        message="رسالة الترحيب. يمكنك استخدام {name} و{server} و{mention}",
     )
     async def welcome_image_command(
         self,
         interaction: discord.Interaction,
         image: discord.Attachment,
-        message: str = "نورت السيرفر!",
+        server_name: str | None = None,
+        message: str = "نورت {server}!",
     ):
         guild = interaction.guild
-        if guild is None or interaction.user.id != guild.owner_id:
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None or not (
+            member.id == guild.owner_id
+            or member.guild_permissions.administrator
+            or member.guild_permissions.manage_guild
+        ):
             await interaction.response.send_message(
-                "أمر تغيير صورة الترحيب محجوز لمالك السيرفر الأصلي فقط.",
+                "الأمر مخصص لمالك السيرفر أو الإدارة التي تملك صلاحية إدارة السيرفر.",
                 ephemeral=True,
             )
             return
-        if image.size > 3 * 1024 * 1024:
-            await interaction.response.send_message("حجم الصورة أكبر من 3 ميجابايت.", ephemeral=True)
+
+        extension = Path(image.filename or "").suffix.lower()
+        allowed_extensions = {".gif", ".webp", ".png", ".jpg", ".jpeg"}
+        if extension not in allowed_extensions:
+            await interaction.response.send_message(
+                "ارفع صورة بصيغة GIF أو WEBP أو PNG أو JPG.",
+                ephemeral=True,
+            )
             return
+        if image.size > 8 * 1024 * 1024:
+            await interaction.response.send_message(
+                "حجم الملف أكبر من 8 ميجابايت.",
+                ephemeral=True,
+            )
+            return
+
+        display_name = (server_name or guild.name).strip()[:40]
+        if not display_name:
+            display_name = guild.name[:40]
+        welcome_message = str(message).strip()[:110] or "نورت {server}!"
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             raw = await image.read()
+            if not raw or len(raw) > 8 * 1024 * 1024:
+                raise ValueError("حجم الملف غير صالح.")
+
             with Image.open(io.BytesIO(raw)) as uploaded:
-                uploaded.seek(0)
-                prepared = ImageOps.fit(
-                    uploaded.convert("RGB"),
-                    (1200, 520),
-                    method=Image.Resampling.LANCZOS,
-                )
-            output = io.BytesIO()
-            prepared.save(output, format="PNG", optimize=True)
-            payload = output.getvalue()
-            if len(payload) > 3 * 1024 * 1024:
-                raise ValueError("الصورة الناتجة أكبر من 3 ميجابايت.")
+                image_format = str(uploaded.format or "").upper()
+                dimensions = uploaded.size
+                frame_count = int(getattr(uploaded, "n_frames", 1) or 1)
+                if image_format not in {"GIF", "WEBP", "PNG", "JPEG"}:
+                    raise ValueError("صيغة الملف غير مدعومة.")
+                if dimensions[0] > 4096 or dimensions[1] > 4096:
+                    raise ValueError("أبعاد الصورة أكبر من الحد المسموح (4096×4096).")
+                if frame_count > 300:
+                    raise ValueError("الصورة المتحركة تحتوي على إطارات كثيرة جدًا.")
+                uploaded.verify()
+
+            with Image.open(io.BytesIO(raw)) as check:
+                check.seek(0)
+                check.convert("RGBA").load()
+
             directory = Path("/data/welcome-backgrounds")
             await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
-            target = directory / f"{guild.id}.png"
-            await asyncio.to_thread(target.write_bytes, payload)
+            target = directory / f"{guild.id}{extension}"
+            for old_extension in allowed_extensions - {extension}:
+                old_target = directory / f"{guild.id}{old_extension}"
+                try:
+                    if old_target.exists():
+                        await asyncio.to_thread(old_target.unlink)
+                except OSError:
+                    self.bot.logger.warning(
+                        "Could not remove an old welcome background for guild %s",
+                        guild.id,
+                    )
+            await asyncio.to_thread(target.write_bytes, raw)
 
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
             if not isinstance(config, dict):
                 config = {}
             config.setdefault("join_questions_enabled", False)
-            config["custom_welcome_message"] = str(message).strip()[:110] or "نورت السيرفر!"
+            config["custom_welcome_message"] = welcome_message
             config["custom_welcome_title"] = "🎉 أهلاً بك في {server}!"
+            config["custom_welcome_server_name"] = display_name
             config["custom_welcome_image_enabled"] = True
+            config["custom_welcome_background_extension"] = extension
             if isinstance(interaction.channel, discord.TextChannel):
                 config["welcome_channel_id"] = interaction.channel.id
             await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
 
             avatar = None
             try:
-                avatar = await interaction.user.display_avatar.read()
+                avatar = await member.display_avatar.read()
             except discord.HTTPException:
                 pass
-            preview_caption = config["custom_welcome_message"].replace(
-                "{name}", interaction.user.display_name
-            ).replace("{server}", guild.name).replace("{mention}", f"@{interaction.user.display_name}")
-            preview_bytes = make_welcome_art(interaction.user, avatar, payload, preview_caption)
-            preview = discord.File(io.BytesIO(preview_bytes), filename="welcome-preview.gif")
+            preview_caption = (
+                welcome_message.replace("{name}", member.display_name)
+                .replace("{server}", display_name)
+                .replace("{mention}", f"@{member.display_name}")
+            )
+            preview_bytes = make_welcome_art(
+                member, avatar, raw, preview_caption, display_name
+            )
+            preview = discord.File(
+                io.BytesIO(preview_bytes), filename="welcome-preview.gif"
+            )
             embed = discord.Embed(
-                title="✅ تم حفظ صورة الترحيب",
+                title="✅ تم حفظ إعداد الترحيب",
                 description=(
-                    "ستستخدم هذه الخلفية عند دخول أي عضو جديد. "
-                    "سيضيف البوت صورة العضو واسمه داخل التصميم، ويضع المنشن والنص في رسالة الترحيب."
+                    f"اسم السيرفر على التصميم: **{discord.utils.escape_markdown(display_name)}**\n"
+                    f"الخلفية: **{'متحركة' if frame_count > 1 else 'ثابتة'}** ({frame_count} إطار)\n"
+                    "عند دخول عضو جديد سيضيف البوت صورته واسمه تلقائيًا، "
+                    "مع الاحتفاظ بحركة الخلفية إذا كانت متحركة."
                 ),
                 colour=discord.Colour(0x7652D6),
             )
             embed.set_image(url="attachment://welcome-preview.gif")
-            await interaction.followup.send(embed=embed, file=preview, ephemeral=True)
+            await interaction.followup.send(
+                embed=embed, file=preview, ephemeral=True
+            )
         except (OSError, ValueError, Image.DecompressionBombError) as exc:
-            await interaction.followup.send(f"الصورة غير صالحة أو تعذر حفظها: {str(exc)[:250]}", ephemeral=True)
+            await interaction.followup.send(
+                f"الصورة غير صالحة أو تعذر حفظها: {str(exc)[:250]}",
+                ephemeral=True,
+            )
         except Exception as exc:
-            self.bot.logger.exception("Could not save custom welcome image for guild %s", guild.id)
-            await interaction.followup.send(f"تعذر حفظ صورة الترحيب: {str(exc)[:250]}", ephemeral=True)
+            self.bot.logger.exception(
+                "Could not save custom welcome image for guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"تعذر حفظ صورة الترحيب: {str(exc)[:250]}",
+                ephemeral=True,
+            )
 
 
 async def setup(bot):
