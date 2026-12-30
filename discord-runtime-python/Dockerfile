@@ -26,11 +26,12 @@ COPY patches/ai_room_chat.py /tmp/ai_room_chat.py
 COPY patches/register_onboarding.py /tmp/register_onboarding.py
 COPY patches/native_onboarding_help.py /tmp/native_onboarding_help.py
 COPY patches/sync_guild_commands.py /tmp/sync_guild_commands.py
+COPY patches/publish_ai_game_commands.py /tmp/publish_ai_game_commands.py
 COPY patches/register_game_community.py /tmp/register_game_community.py
 COPY patches/ticket_views.py /tmp/ticket_views.py
 COPY patches/server_builder_bundle.py /tmp/server_builder_bundle.py
 COPY patches/owner_only_server_build.py /tmp/owner_only_server_build.py
-RUN python /tmp/admin_mention_reply.py && python /tmp/ai_room_chat.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/register_game_community.py && python /tmp/ticket_views.py && python /tmp/server_builder_bundle.py && python /tmp/owner_only_server_build.py
+RUN python /tmp/admin_mention_reply.py && python /tmp/ai_room_chat.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/publish_ai_game_commands.py && python /tmp/register_game_community.py && python /tmp/ticket_views.py && python /tmp/server_builder_bundle.py && python /tmp/owner_only_server_build.py
 RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8080
 CMD ["python", "main.py"]
