@@ -1918,8 +1918,9 @@ class GameCommunityCog(commands.Cog):
         # Reuse REX artwork already built into this bot for both the icon and animated profile banner.
         icon_data = make_rex_art((1024,1024))
         signature = hashlib.sha256(icon_data).hexdigest()
-        bot_icon_data = make_rex_bot_art((1024,1024))
-        bot_signature = hashlib.sha256(bot_icon_data).hexdigest()
+        # Restore the original REX bot avatar artwork used before the mascot redesign.
+        bot_icon_data = icon_data
+        bot_signature = signature
         banner_data = make_rex_gif((800,300), footer="REX • STAY BREAKS • MINECRAFT")
         banner_signature = hashlib.sha256(banner_data).hexdigest()
         result = {
