@@ -1386,6 +1386,305 @@ class RexEnglishChannelsConfirmView(discord.ui.View):
         )
 
 
+class DeleteChannelsDropdown(discord.ui.Select):
+    """Multi-select up to 25 channels on the current page."""
+    def __init__(self, parent, channels):
+        self.parent_view = parent
+        self.page_channel_ids = {channel.id for channel in channels}
+        options = []
+        for channel in channels:
+            category = getattr(channel, "category", None)
+            category_name = category.name if category else "بدون تصنيف"
+            if isinstance(channel, discord.VoiceChannel):
+                kind = "صوتي"
+            elif isinstance(channel, discord.StageChannel):
+                kind = "منصة"
+            elif isinstance(channel, discord.ForumChannel):
+                kind = "منتدى"
+            elif isinstance(channel, discord.TextChannel):
+                kind = "نصي"
+            else:
+                kind = "قناة"
+            description = f"{kind} • {category_name}"[:100]
+            options.append(
+                discord.SelectOption(
+                    label=channel.name[:100],
+                    value=str(channel.id),
+                    description=description,
+                    default=channel.id in parent.selected_channel_ids,
+                )
+            )
+        super().__init__(
+            placeholder="اختر قناة أو أكثر من هذه الصفحة",
+            min_values=0,
+            max_values=max(1, len(options)),
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        selected = set(self.parent_view.selected_channel_ids)
+        selected.difference_update(self.page_channel_ids)
+        selected.update(int(value) for value in self.values)
+        self.parent_view.selected_channel_ids = selected
+        self.parent_view.refresh_select()
+        await interaction.response.edit_message(
+            content=self.parent_view.render_text(),
+            view=self.parent_view,
+        )
+
+
+class DeleteChannelsConfirmView(discord.ui.View):
+    """Second confirmation step for permanent deletion of explicitly selected channels."""
+    def __init__(self, guild_id: int, owner_id: int, channel_ids: list[int]):
+        super().__init__(timeout=120)
+        self.guild_id = guild_id
+        self.owner_id = owner_id
+        self.channel_ids = list(dict.fromkeys(channel_ids))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if (
+            interaction.guild_id != self.guild_id
+            or interaction.user.id != self.owner_id
+            or interaction.guild is None
+            or interaction.guild.owner_id != self.owner_id
+        ):
+            await interaction.response.send_message(
+                "هذا الحذف مخصص لمالك السيرفر الذي بدأ العملية فقط.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(
+        label="تأكيد الحذف النهائي",
+        style=discord.ButtonStyle.danger,
+        emoji="🗑️",
+        row=0,
+    )
+    async def confirm_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild = interaction.guild
+        if guild is None or guild.me is None or not guild.me.guild_permissions.manage_channels:
+            await interaction.response.edit_message(
+                content="تعذر الحذف: البوت يحتاج صلاحية Manage Channels.",
+                view=None,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        deleted = []
+        missing = []
+        failed = []
+        for channel_id in self.channel_ids:
+            channel = guild.get_channel(channel_id)
+            if channel is None:
+                missing.append(str(channel_id))
+                continue
+            channel_name = channel.name
+            try:
+                await channel.delete(
+                    reason=f"Channel deletion explicitly confirmed by guild owner {self.owner_id}"
+                )
+                deleted.append(channel_name)
+            except discord.Forbidden:
+                failed.append(f"{channel_name}: لا توجد صلاحية كافية")
+            except discord.HTTPException as exc:
+                failed.append(f"{channel_name}: {str(exc)[:100]}")
+
+        lines = [f"انتهى الحذف. تم حذف **{len(deleted)}** قناة."]
+        if deleted:
+            lines.append("المحذوفة: " + "، ".join(deleted[:20]))
+        if missing:
+            lines.append(f"تم تخطي **{len(missing)}** قناة لأنها لم تعد موجودة.")
+        if failed:
+            lines.append("تعذر حذف: " + "؛ ".join(failed[:10]))
+        await interaction.edit_original_response(
+            content="\n".join(lines),
+            view=None,
+        )
+
+    @discord.ui.button(
+        label="إلغاء",
+        style=discord.ButtonStyle.secondary,
+        emoji="↩️",
+        row=0,
+    )
+    async def cancel_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(
+            content="تم إلغاء الحذف. لم يتم حذف أي قناة.",
+            view=None,
+        )
+
+
+class DeleteChannelsPickerView(discord.ui.View):
+    """Owner-only paginated multi-select channel picker."""
+    PAGE_SIZE = 25
+
+    def __init__(self, guild: discord.Guild, owner_id: int, channels):
+        super().__init__(timeout=300)
+        self.guild_id = guild.id
+        self.owner_id = owner_id
+        self.channels = list(channels)
+        self.page = 0
+        self.selected_channel_ids: set[int] = set()
+        self.refresh_select()
+
+    @property
+    def page_count(self) -> int:
+        return max(1, (len(self.channels) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+
+    def current_page_channels(self):
+        start = self.page * self.PAGE_SIZE
+        return self.channels[start:start + self.PAGE_SIZE]
+
+    def refresh_select(self):
+        for child in list(self.children):
+            if isinstance(child, DeleteChannelsDropdown):
+                self.remove_item(child)
+        page_channels = self.current_page_channels()
+        if page_channels:
+            self.add_item(DeleteChannelsDropdown(self, page_channels))
+        self.previous_page.disabled = self.page <= 0
+        self.next_page.disabled = self.page >= self.page_count - 1
+
+    def render_text(self) -> str:
+        selected_channels = [
+            self.guild_channel_name(channel_id)
+            for channel_id in self.selected_channel_ids
+        ]
+        selected_channels = [name for name in selected_channels if name]
+        summary = "، ".join(selected_channels[:10])
+        if len(selected_channels) > 10:
+            summary += f"، و{len(selected_channels) - 10} أخرى"
+        if not summary:
+            summary = "لم تحدد أي قناة بعد."
+        return (
+            "### 🗑️ تحديد قنوات للحذف\n"
+            "اختر قناة أو أكثر من القائمة، ثم تنقل بين الصفحات عند الحاجة.\n"
+            f"الصفحة **{self.page + 1}/{self.page_count}** • "
+            f"القنوات المحددة **{len(self.selected_channel_ids)}**\n"
+            f"**المحدد:** {summary}\n\n"
+            "لن تُحذف أي قناة حتى تضغط زر التأكيد النهائي. الحذف نهائي."
+        )
+
+    def guild_channel_name(self, channel_id: int) -> str | None:
+        channel = self.channels_by_id.get(channel_id)
+        return channel.name if channel else None
+
+    @property
+    def channels_by_id(self):
+        return {channel.id: channel for channel in self.channels}
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if (
+            interaction.guild_id != self.guild_id
+            or interaction.user.id != self.owner_id
+            or interaction.guild is None
+            or interaction.guild.owner_id != self.owner_id
+        ):
+            await interaction.response.send_message(
+                "قائمة الحذف مخصصة لمالك السيرفر الذي فتحها فقط.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(
+        label="السابق",
+        style=discord.ButtonStyle.secondary,
+        emoji="⬅️",
+        row=1,
+    )
+    async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = max(0, self.page - 1)
+        self.refresh_select()
+        await interaction.response.edit_message(
+            content=self.render_text(),
+            view=self,
+        )
+
+    @discord.ui.button(
+        label="التالي",
+        style=discord.ButtonStyle.secondary,
+        emoji="➡️",
+        row=1,
+    )
+    async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = min(self.page_count - 1, self.page + 1)
+        self.refresh_select()
+        await interaction.response.edit_message(
+            content=self.render_text(),
+            view=self,
+        )
+
+    @discord.ui.button(
+        label="مسح التحديد",
+        style=discord.ButtonStyle.secondary,
+        emoji="🧹",
+        row=2,
+    )
+    async def clear_selection(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.selected_channel_ids.clear()
+        self.refresh_select()
+        await interaction.response.edit_message(
+            content=self.render_text(),
+            view=self,
+        )
+
+    @discord.ui.button(
+        label="مراجعة الحذف",
+        style=discord.ButtonStyle.danger,
+        emoji="🗑️",
+        row=2,
+    )
+    async def review_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
+        selected = sorted(self.selected_channel_ids)
+        if not selected:
+            await interaction.response.send_message(
+                "حدد قناة واحدة على الأقل أولاً.",
+                ephemeral=True,
+            )
+            return
+        names = [
+            channel.name
+            for channel_id in selected
+            if (channel := self.guild.get_channel(channel_id)) is not None
+        ]
+        if not names:
+            await interaction.response.send_message(
+                "القنوات المحددة لم تعد موجودة. حدّث القائمة بالأمر من جديد.",
+                ephemeral=True,
+            )
+            return
+        preview = "\n".join(f"• {name}" for name in names[:20])
+        if len(names) > 20:
+            preview += f"\n• ... و{len(names) - 20} قناة أخرى"
+        await interaction.response.edit_message(
+            content=(
+                "⚠️ **تأكيد حذف القنوات التالية نهائيًا؟**\n"
+                f"{preview}\n\n"
+                "لا يمكن التراجع عن حذف القنوات. اضغط تأكيد الحذف النهائي للمتابعة."
+            ),
+            view=DeleteChannelsConfirmView(
+                self.guild_id,
+                self.owner_id,
+                [channel_id for channel_id in selected if self.guild.get_channel(channel_id)],
+            ),
+        )
+
+    @discord.ui.button(
+        label="إلغاء",
+        style=discord.ButtonStyle.secondary,
+        emoji="✖️",
+        row=2,
+    )
+    async def cancel_picker(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(
+            content="تم إلغاء قائمة الحذف. لم يتم حذف أي قناة.",
+            view=None,
+        )
+
+
 class ServerBuildAdminPanelView(discord.ui.View):
     """Persistent controls published by the general /setup server builder."""
     def __init__(self, bot):
@@ -4023,6 +4322,52 @@ class GameCommunityCog(commands.Cog):
                 "تعذر تعديل صلاحية النشر بسبب خطأ من Discord.",
                 ephemeral=True,
             )
+
+    @app_commands.command(
+        name="delete_channels",
+        description="اختر قنوات محددة من السيرفر واحذفها بعد التأكيد",
+    )
+    @app_commands.guild_only()
+    async def delete_channels_command(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        if guild is None or interaction.user.id != guild.owner_id:
+            await interaction.response.send_message(
+                "حذف القنوات بهذا الأمر متاح لمالك السيرفر الأصلي فقط.",
+                ephemeral=True,
+            )
+            return
+        if guild.me is None or not guild.me.guild_permissions.manage_channels:
+            await interaction.response.send_message(
+                "امنح البوت صلاحية Manage Channels ثم أعد المحاولة.",
+                ephemeral=True,
+            )
+            return
+
+        channels = [
+            channel
+            for channel in guild.channels
+            if not isinstance(channel, discord.CategoryChannel)
+        ]
+        channels.sort(
+            key=lambda channel: (
+                getattr(getattr(channel, "category", None), "position", -1),
+                channel.position,
+                channel.id,
+            )
+        )
+        if not channels:
+            await interaction.response.send_message(
+                "لا توجد قنوات قابلة للاختيار في هذا السيرفر.",
+                ephemeral=True,
+            )
+            return
+
+        view = DeleteChannelsPickerView(guild, interaction.user.id, channels)
+        await interaction.response.send_message(
+            content=view.render_text(),
+            view=view,
+            ephemeral=True,
+        )
 
     @app_commands.command(name="setup_rex", description="تجهيز سيرفر مجتمع Minecraft باسم REX بالكامل")
     @app_commands.guild_only()
