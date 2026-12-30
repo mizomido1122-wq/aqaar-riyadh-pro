@@ -12,6 +12,7 @@ from pathlib import Path
 
 import aiohttp
 import discord
+from discord.http import Route
 from discord import app_commands
 from discord.ext import commands
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
@@ -1496,6 +1497,7 @@ class GameCommunityCog(commands.Cog):
         self._bot_avatar_updated = False
         self._bot_banner_updated = False
         self._pending_ticket_replies: dict[int, asyncio.Task] = {}
+        self._icon_restore_checked: set[int] = set()
 
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
@@ -2540,6 +2542,141 @@ class GameCommunityCog(commands.Cog):
         await self._log(guild, "🛡️ اكتمل إعداد REX وتفعيل إعدادات الحماية الأساسية.")
         return len(channel_map), len(categories)
 
+    async def _restore_previous_server_icon(self, guild: discord.Guild) -> str:
+        """Restore a guild icon only when the latest icon change was made by this bot.
+
+        Discord audit-log entries preserve the previous icon hash. Follow the
+        consecutive bot-authored icon changes back to the last non-bot icon.
+        Never overwrite a newer icon change made by a server owner/admin.
+        """
+        if guild.id in self._icon_restore_checked:
+            return "already_checked"
+        self._icon_restore_checked.add(guild.id)
+
+        if await self.bot.db.get_setting(guild.id, "aqar_icon_restore_done", False):
+            return "already_restored"
+
+        bot_member = guild.me
+        if bot_member is None or not bot_member.guild_permissions.view_audit_log:
+            self.bot.logger.warning(
+                "Cannot restore previous server icon in guild %s: missing View Audit Log",
+                guild.id,
+            )
+            return "missing_audit_permission"
+
+        route = Route("GET", "/guilds/{guild_id}/audit-logs", guild_id=guild.id)
+        try:
+            payload = await self.bot.http.request(
+                route, params={"limit": 100, "action_type": 1}
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.exception(
+                "Could not read icon audit history for guild %s", guild.id
+            )
+            return "audit_read_failed"
+
+        entries = payload.get("audit_log_entries", []) if isinstance(payload, dict) else []
+        icon_events = []
+        bot_id = self.bot.user.id if self.bot.user else None
+        for entry in entries:
+            if str(entry.get("target_id") or "") != str(guild.id):
+                continue
+            if int(entry.get("action_type", 0) or 0) != 1:
+                continue
+            icon_change = next(
+                (
+                    change for change in entry.get("changes", [])
+                    if change.get("key") == "icon_hash"
+                    and "old_value" in change
+                    and "new_value" in change
+                ),
+                None,
+            )
+            if icon_change is None:
+                continue
+            icon_events.append({
+                "user_id": str(entry.get("user_id") or ""),
+                "old": icon_change.get("old_value"),
+                "new": icon_change.get("new_value"),
+                "reason": str(entry.get("reason") or ""),
+            })
+
+        if not icon_events:
+            return "no_icon_history"
+
+        latest = icon_events[0]
+        current_hash = guild.icon.key if guild.icon else None
+        if latest["user_id"] != str(bot_id):
+            return "latest_change_not_by_bot"
+        if latest["new"] != current_hash:
+            self.bot.logger.warning(
+                "Skipping icon restore for guild %s: current icon does not match latest bot audit entry",
+                guild.id,
+            )
+            return "current_icon_mismatch"
+
+        # Only walk backwards through adjacent icon updates made by this bot.
+        # The first older non-bot update is the server's last intentional icon.
+        bot_streak = []
+        for event in icon_events:
+            if event["user_id"] != str(bot_id):
+                break
+            bot_streak.append(event)
+        if not bot_streak:
+            return "no_bot_icon_change"
+
+        previous_hash = bot_streak[-1]["old"]
+        if previous_hash == current_hash:
+            return "already_original"
+
+        icon_bytes = None
+        if previous_hash is not None:
+            extension = "gif" if str(previous_hash).startswith("a_") else "png"
+            url = (
+                f"https://cdn.discordapp.com/icons/{guild.id}/"
+                f"{previous_hash}.{extension}?size=1024"
+            )
+            try:
+                timeout = aiohttp.ClientTimeout(total=20)
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    async with session.get(url) as response:
+                        if response.status != 200:
+                            self.bot.logger.warning(
+                                "Previous icon asset unavailable for guild %s (HTTP %s)",
+                                guild.id, response.status,
+                            )
+                            return "previous_asset_unavailable"
+                        content_type = response.headers.get("Content-Type", "").split(";", 1)[0]
+                        if not content_type.startswith("image/"):
+                            return "previous_asset_not_image"
+                        icon_bytes = await response.read()
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                self.bot.logger.exception(
+                    "Could not download previous icon for guild %s", guild.id
+                )
+                return "previous_asset_download_failed"
+
+        if not bot_member.guild_permissions.manage_guild:
+            return "missing_manage_guild"
+
+        try:
+            await guild.edit(
+                icon=icon_bytes,
+                reason="AQAR_ICON_RESTORE: restore the previous server icon from Discord audit history",
+            )
+        except (discord.Forbidden, discord.HTTPException, ValueError):
+            self.bot.logger.exception(
+                "Could not restore previous server icon for guild %s", guild.id
+            )
+            return "restore_failed"
+
+        await self.bot.db.set_setting(guild.id, "aqar_icon_restore_done", True)
+        self.bot.logger.info(
+            "Restored the previous server icon in guild %s using Discord audit history",
+            guild.id,
+        )
+        return "restored"
+
     @commands.Cog.listener()
     async def on_ready(self):
         try:
@@ -2553,6 +2690,18 @@ class GameCommunityCog(commands.Cog):
         except discord.HTTPException:
             self.bot.logger.warning("Could not update the Arabic REX bot activity")
         for guild in self.bot.guilds:
+            try:
+                restore_result = await self._restore_previous_server_icon(guild)
+                if restore_result not in {"already_checked", "already_restored"}:
+                    self.bot.logger.info(
+                        "Previous icon recovery for guild %s: %s",
+                        guild.id, restore_result,
+                    )
+            except Exception:
+                self.bot.logger.exception(
+                    "Unexpected error while recovering previous icon for guild %s",
+                    guild.id,
+                )
             if guild.id in self._restored:
                 continue
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
