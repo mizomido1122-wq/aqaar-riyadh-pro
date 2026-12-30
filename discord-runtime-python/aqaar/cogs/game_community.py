@@ -1961,6 +1961,19 @@ class RexBuildPreviewView(discord.ui.View):
             minecraft_summary = await cog.setup_minecraft_hub(guild)
             extra = await cog.apply_server_defaults(guild, "rex_minecraft")
             problems = extra.get("problems", []) if isinstance(extra, dict) else []
+            native_onboarding_summary = ""
+            try:
+                native_onboarding_summary = await cog.configure_minecraft_native_onboarding(guild)
+            except RuntimeError as onboarding_error:
+                problems.append(str(onboarding_error))
+            except (discord.Forbidden, discord.HTTPException) as onboarding_error:
+                self.bot.logger.exception(
+                    "Could not enable native Minecraft onboarding in guild %s",
+                    guild.id,
+                )
+                problems.append(
+                    f"تعذر تفعيل أسئلة Discord الأصلية: {str(onboarding_error)[:180]}"
+                )
             try:
                 await interaction.message.edit(view=None)
             except (discord.HTTPException, AttributeError):
@@ -1969,8 +1982,9 @@ class RexBuildPreviewView(discord.ui.View):
                 "✅ **اكتمل تجهيز سيرفر REX لمجتمع Minecraft.**\n"
                 f"هيكل REX الأساسي: **{categories} أقسام** • **{channels} قناة نصية**\n"
                 "تم إنشاء أقسام Minecraft الإضافية، وقنوات Java وBedrock والمودات والبناء والملصقات والصوت.\n"
-                "تم تفعيل أسئلة الدخول، التذاكر، الرد التلقائي، الحماية، لوحة الإدارة والسجلات.\n\n"
+                "تم تجهيز التذاكر والرد التلقائي والحماية ولوحة الإدارة والسجلات.\n\n"
                 + minecraft_summary
+                + ("\n\n" + native_onboarding_summary if native_onboarding_summary else "")
             )
             if problems:
                 summary += "\n\n**ملاحظات تحتاج انتباهك:**\n" + "\n".join(
@@ -2723,7 +2737,7 @@ class GameCommunityCog(commands.Cog):
                 "🔎 **فحص الإعدادات:** يعرض حالة الترحيب والتذاكر والسجلات ولوحة الإدارة.\n"
                 "🖼️ **تحديث صور REX:** يحدّث الأيقونة وصورة الحساب والبانر المتحرك من الشعار الموجود.\n"
                 "👋 **تحديد روم الترحيب:** اختر القناة التي تستقبل بطاقات الأعضاء الجدد.\n"
-                "📝 **أسئلة دخول Discord:** تنشئ أسئلة اللغة والنسخة والجهاز داخل شاشة الانضمام الأصلية في Discord.\n"
+                "📝 **أسئلة دخول Discord:** تنشئ أسئلة اللغة والنسخة والجهاز وصناعة المحتوى داخل شاشة الانضمام الأصلية.\n"
                 "لا تُحذف القنوات العادية. زر إزالة الإنجليزية يحذف القسم الإنجليزي المخصص فقط بعد التأكيد."
             ),
             colour=discord.Colour(0x7652D6),
@@ -3417,7 +3431,7 @@ class GameCommunityCog(commands.Cog):
                     f"يا هلا {member.mention}، نورت سيرفر {server_display_name}! نتمنى لك وقتًا ممتعًا."
                 )
             image_caption = welcome_text.replace(member.mention, f"@{member.display_name}")[:110] or f"مرحبًا بك في {server_display_name}!"
-            if questions_enabled and config.get("native_onboarding_enabled"):
+            if questions_enabled:
                 welcome_text += "\n\n📝 أكمل أسئلة الانضمام التي تظهر لك من Discord قبل دخول قنوات المجتمع."
             card=discord.Embed(
                 title=welcome_title,
@@ -4447,6 +4461,19 @@ class GameCommunityCog(commands.Cog):
             send_messages=False,
             reason="REX إظهار روم الترحيب للأعضاء الجدد",
         )
+        bot_overwrite = welcome_channel.overwrites_for(bot_member)
+        bot_overwrite.update(
+            view_channel=True,
+            read_message_history=True,
+            send_messages=True,
+            attach_files=True,
+            embed_links=True,
+        )
+        await welcome_channel.set_permissions(
+            bot_member,
+            overwrite=bot_overwrite,
+            reason="REX منح البوت صلاحيات إرسال بطاقة الترحيب",
+        )
         config["welcome_channel_id"] = welcome_channel.id
 
         welcome_rules = await ensure_default_channel(
@@ -4588,13 +4615,38 @@ class GameCommunityCog(commands.Cog):
             str(value)
             for value in config.get("native_onboarding_prompt_ids", [])
         }
-        retained_prompts = [
-            prompt
-            for prompt in current_prompts
-            if isinstance(prompt, dict)
-            and str(prompt.get("id", "")) not in old_rex_prompt_ids
-            and not str(prompt.get("title", "")).startswith("REX-MC:")
-        ]
+        retained_prompts = []
+        for prompt in current_prompts if isinstance(current_prompts, list) else []:
+            if not isinstance(prompt, dict):
+                continue
+            if str(prompt.get("id", "")) in old_rex_prompt_ids:
+                continue
+            if str(prompt.get("title", "")).startswith("REX-MC:"):
+                continue
+            normalized_prompt = {
+                "id": str(prompt.get("id", "")),
+                "title": str(prompt.get("title", "")),
+                "single_select": bool(prompt.get("single_select", True)),
+                "required": bool(prompt.get("required", False)),
+                "in_onboarding": bool(prompt.get("in_onboarding", True)),
+                "type": int(prompt.get("type", 0) or 0),
+                "options": [],
+            }
+            for old_option in prompt.get("options", []) or []:
+                if not isinstance(old_option, dict):
+                    continue
+                emoji = old_option.get("emoji") or {}
+                normalized_prompt["options"].append({
+                    "id": str(old_option.get("id", "")),
+                    "title": str(old_option.get("title", "")),
+                    "description": old_option.get("description"),
+                    "emoji_id": old_option.get("emoji_id", emoji.get("id")),
+                    "emoji_name": old_option.get("emoji_name", emoji.get("name")),
+                    "emoji_animated": bool(old_option.get("emoji_animated", emoji.get("animated", False))),
+                    "channel_ids": [str(value) for value in old_option.get("channel_ids", [])],
+                    "role_ids": [str(value) for value in old_option.get("role_ids", [])],
+                })
+            retained_prompts.append(normalized_prompt)
         if len(retained_prompts) + len(rex_prompts) > 5:
             raise RuntimeError(
                 "يوجد في إعدادات Discord أكثر من سؤال محفوظ. لا أريد حذف أسئلتك القديمة؛ "
