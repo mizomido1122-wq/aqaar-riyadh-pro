@@ -194,6 +194,52 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                 self._aqar_stay_breaks_command_sync_initialized = True
             except Exception:
                 self.logger.exception("Could not register /stay_breaks globally; will retry after restart")
+
+        # Register the owner-managed welcome image command once without overriding dashboard toggles.
+        if not getattr(self, "_aqar_welcome_image_command_sync_initialized", False):
+            try:
+                registration_key = "aqar_welcome_image_command_initialized"
+                previously_registered = False
+                for registered_guild in self.guilds:
+                    if await self.db.get_setting(registered_guild.id, registration_key):
+                        previously_registered = True
+                        break
+                if not previously_registered:
+                    application_id = getattr(self, "application_id", None)
+                    if not application_id and self.user is not None:
+                        application_id = self.user.id
+                    command = self.tree.get_command("welcome_image")
+                    if application_id and command is not None:
+                        get_route = Route(
+                            "GET",
+                            "/applications/{application_id}/commands",
+                            application_id=application_id,
+                        )
+                        remote_commands = await self.http.request(get_route)
+                        if not isinstance(remote_commands, list):
+                            raise RuntimeError("Discord returned an invalid global command list")
+                        remote_names = {
+                            str(item.get("name"))
+                            for item in remote_commands
+                            if isinstance(item, dict) and item.get("name")
+                        }
+                        if "welcome_image" not in remote_names:
+                            post_route = Route(
+                                "POST",
+                                "/applications/{application_id}/commands",
+                                application_id=application_id,
+                            )
+                            await self.http.request(post_route, json=command.to_dict(self.tree))
+                            self.logger.info("Registered new global application command /welcome_image")
+                        else:
+                            self.logger.info("Global application command /welcome_image already exists")
+                        for registered_guild in self.guilds:
+                            await self.db.set_setting(registered_guild.id, registration_key, True)
+                    else:
+                        self.logger.warning("Could not find /welcome_image in the application command tree")
+                self._aqar_welcome_image_command_sync_initialized = True
+            except Exception:
+                self.logger.exception("Could not register /welcome_image globally; will retry after restart")
 """
 
 if "self._aqar_stay_breaks_command_sync_initialized" not in source:
