@@ -1296,7 +1296,7 @@ class ServerBuildAdminPanelView(discord.ui.View):
         if isinstance(ticket, dict):
             delay = int(ticket.get("delay_seconds", 10) or 10)
         await interaction.response.send_message(
-            f"حماية السبام: **{'مفعّلة' if enabled else 'متوقفة'}**\\n"
+            f"حماية السبام: **{'مفعّلة' if enabled else 'متوقفة'}**\n"
             f"الرد التلقائي في التذاكر: **{delay} ثانية**.",
             ephemeral=True,
         )
@@ -1399,13 +1399,13 @@ class RexBuildPreviewView(discord.ui.View):
             except (discord.HTTPException, AttributeError):
                 pass
             summary = (
-                "✅ **اكتمل بناء Stay Breaks بنمط REX.**\\n"
-                f"الأقسام الرئيسية: **{categories}** • القنوات النصية: **{channels}**\\n"
+                "✅ **اكتمل بناء Stay Breaks بنمط REX.**\n"
+                f"الأقسام الرئيسية: **{categories}** • القنوات النصية: **{channels}**\n"
                 "تم تفعيل أسئلة الدخول، التذاكر، الرد التلقائي، الحماية، لوحة الإدارة، "
                 "السجلات وصلاحيات البوت."
             )
             if problems:
-                summary += "\\n\\n**ملاحظات تحتاج انتباهك:**\\n" + "\\n".join(
+                summary += "\n\n**ملاحظات تحتاج انتباهك:**\n" + "\n".join(
                     f"• {str(problem)[:220]}" for problem in problems[:5]
                 )
             await interaction.followup.send(summary, ephemeral=True)
@@ -2558,7 +2558,7 @@ class GameCommunityCog(commands.Cog):
                 f"يا هلا {member.mention}، نورت سيرفر {member.guild.name}! نتمنى لك وقتًا ممتعًا."
             )
             if questions_enabled:
-                welcome_text += "\\n\\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
+                welcome_text += "\n\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
             card=discord.Embed(
                 title=welcome_title,
                 description=welcome_text,
@@ -3054,7 +3054,7 @@ class GameCommunityCog(commands.Cog):
         embed = discord.Embed(
             title="👑 معاينة Stay Breaks • REX",
             description=(
-                "هذه معاينة كاملة قبل التنفيذ. **لن يتغير السيرفر حتى تضغط زر التأكيد.**\\n"
+                "هذه معاينة كاملة قبل التنفيذ. **لن يتغير السيرفر حتى تضغط زر التأكيد.**\n"
                 "سأجهّز السيرفر الحالي، وأحافظ على اسمه والقنوات الموجودة، ولن أحذف أي قناة أو رتبة."
             ),
             colour=discord.Colour(0x7B45F4),
