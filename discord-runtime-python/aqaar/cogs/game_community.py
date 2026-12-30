@@ -8,6 +8,7 @@ import time
 from urllib.parse import urlsplit
 from collections import defaultdict, deque
 from datetime import timedelta
+from pathlib import Path
 
 import aiohttp
 import discord
@@ -382,7 +383,8 @@ def make_rex_bot_art(size=(1024, 1024)) -> bytes:
 
 def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
                       avatar: bytes | None = None,
-                      background: bytes | None = None) -> Image.Image:
+                      background: bytes | None = None,
+                      welcome_message: str | None = None) -> Image.Image:
     """Landscape welcome card using the owner's background plus the real member avatar and name."""
     w,h=size
     image=None
@@ -441,17 +443,35 @@ def make_welcome_base(size=(900,390), player_name: str = "PLAYER",
     d.rounded_rectangle((rx,int(h*.58),w*.93,int(h*.80)),radius=12,
                         fill=(7,8,27,210),outline=(255,192,88,225),width=2)
     d.text((rx+14,int(h*.605)),name,font=name_font,fill=(255,255,255,255))
-    d.text((rx,int(h*.86)),"SURVIVAL  •  PvP  •  WARS",font=_font(max(12,int(h*.048)),False),
-           fill=(206,178,255,255))
+    caption = (welcome_message or "SURVIVAL  •  PvP  •  WARS").strip()[:110]
+    caption_font = _font(max(12, int(h*.043)), False)
+    # Wrap the owner's message to keep it legible beneath the member name.
+    words = caption.split()
+    caption_lines = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if current and d.textbbox((0, 0), candidate, font=caption_font)[2] > w*.49:
+            caption_lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        caption_lines.append(current)
+    for index, line in enumerate(caption_lines[:2]):
+        d.text((rx, int(h*.845) + index*int(h*.052)), line,
+               font=caption_font, fill=(255, 225, 164, 255),
+               stroke_width=1, stroke_fill=(8, 8, 25, 230))
     return image
 
 
 def make_rex_gif(size=(900, 390), player_name: str | None = None,
                  avatar: bytes | None = None, footer: str = "SURVIVAL  •  PvP  •  WARS",
-                 background: bytes | None = None) -> bytes:
+                 background: bytes | None = None,
+                 welcome_message: str | None = None) -> bytes:
     """Create a visibly animated looping REX GIF and verify that multiple frames survived encoding."""
     if player_name and size[0] > size[1]:
-        base=make_welcome_base(size,player_name,avatar,background)
+        base=make_welcome_base(size,player_name,avatar,background,welcome_message)
     else:
         base=Image.open(io.BytesIO(make_rex_art(size))).convert("RGB")
     w,h=size
@@ -506,11 +526,14 @@ def make_rex_gif(size=(900, 390), player_name: str | None = None,
 
 
 def make_welcome_art(
-    member: discord.Member, avatar: bytes | None, background: bytes | None = None
+    member: discord.Member,
+    avatar: bytes | None,
+    background: bytes | None = None,
+    welcome_message: str | None = None,
 ) -> bytes:
     return make_rex_gif(
         (900,390), player_name=member.display_name, avatar=avatar,
-        footer="", background=background
+        footer="", background=background, welcome_message=welcome_message
     )
 
 
@@ -1372,14 +1395,9 @@ class RexBuildPreviewView(discord.ui.View):
         if guild is None or member is None:
             await interaction.response.send_message("افتح المعاينة من داخل السيرفر.", ephemeral=True)
             return False
-        permitted = (
-            member.id == guild.owner_id
-            or member.guild_permissions.administrator
-            or member.guild_permissions.manage_guild
-        )
-        if not permitted:
+        if member.id != guild.owner_id:
             await interaction.response.send_message(
-                "تأكيد إنشاء السيرفر متاح لمالك السيرفر أو الإدارة التي لديها Manage Server فقط.",
+                "هذا الإجراء محجوز لمالك السيرفر الأصلي فقط. لا تكفي صلاحية الإدارة أو رتبة المشرف.",
                 ephemeral=True,
             )
             return False
@@ -1396,6 +1414,12 @@ class RexBuildPreviewView(discord.ui.View):
         guild = interaction.guild
         if guild is None:
             await interaction.response.send_message("السيرفر غير متاح.", ephemeral=True)
+            return
+        if interaction.user.id != guild.owner_id:
+            await interaction.response.send_message(
+                "فقط مالك السيرفر الأصلي يستطيع تأكيد بناء REX.",
+                ephemeral=True,
+            )
             return
         bot_member = guild.me
         required = (
@@ -1490,7 +1514,22 @@ class GameCommunityCog(commands.Cog):
         self._pending_ticket_replies.clear()
 
     async def _load_custom_welcome_background(self, channel: discord.TextChannel) -> bytes | None:
-        """Load the public owner-selected image marker from the welcome channel topic."""
+        """Load the server owner's uploaded welcome image from the persistent Railway volume."""
+        try:
+            local_path = Path("/data/welcome-backgrounds") / f"{channel.guild.id}.png"
+            if local_path.is_file():
+                payload = await asyncio.to_thread(local_path.read_bytes)
+                if payload and len(payload) <= 3 * 1024 * 1024:
+                    with Image.open(io.BytesIO(payload)) as check:
+                        check.verify()
+                    return payload
+        except Exception:
+            self.bot.logger.exception(
+                "Could not read local welcome image for guild %s",
+                channel.guild.id,
+            )
+
+        # Backward-compatible support for images already configured in the channel topic.
         match = re.search(
             r"\[AQAR_WELCOME_IMAGE=(https://[^\]\s]+)\]",
             str(channel.topic or ""),
@@ -1501,32 +1540,19 @@ class GameCommunityCog(commands.Cog):
         parsed = urlsplit(url)
         hostname = (parsed.hostname or "").lower()
         if parsed.scheme != "https" or not hostname.endswith("blob.vercel-storage.com"):
-            self.bot.logger.warning(
-                "Ignoring untrusted REX welcome image URL in guild %s",
-                channel.guild.id,
-            )
             return None
         try:
             timeout = aiohttp.ClientTimeout(total=8)
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(url, allow_redirects=False) as response:
                     if response.status != 200:
-                        self.bot.logger.warning(
-                            "REX welcome image returned HTTP %s in guild %s",
-                            response.status, channel.guild.id,
-                        )
                         return None
                     content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
                     if not content_type.startswith("image/"):
                         return None
                     payload = await response.content.read(3 * 1024 * 1024 + 1)
                     if not payload or len(payload) > 3 * 1024 * 1024:
-                        self.bot.logger.warning(
-                            "REX welcome image exceeds size limit in guild %s",
-                            channel.guild.id,
-                        )
                         return None
-                    # Confirm Pillow can decode it before using it in the GIF renderer.
                     with Image.open(io.BytesIO(payload)) as check:
                         check.verify()
                     return payload
@@ -2572,9 +2598,8 @@ class GameCommunityCog(commands.Cog):
                 self.bot.logger.exception("Could not assign the REX member role to %s", member.id)
 
         # Prefer the system channel selected in the AQAR dashboard or via /welcome-channel.
-        welcome = member.guild.system_channel
-        if not isinstance(welcome, discord.TextChannel):
-            welcome = member.guild.get_channel(int(config.get("welcome_channel_id", 0)))
+        configured_channel = member.guild.get_channel(int(config.get("welcome_channel_id", 0) or 0))
+        welcome = configured_channel if isinstance(configured_channel, discord.TextChannel) else member.guild.system_channel
         if isinstance(welcome,discord.TextChannel):
             avatar=None
             background = await self._load_custom_welcome_background(welcome)
@@ -2582,12 +2607,23 @@ class GameCommunityCog(commands.Cog):
                 avatar=await member.display_avatar.read()
             except discord.HTTPException:
                 self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
-            welcome_title = "🎉 عضو جديد انضم إلى REX!" if config else "🎉 أهلاً بك في السيرفر!"
-            welcome_text = (
-                f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
-                if config else
-                f"يا هلا {member.mention}، نورت سيرفر {member.guild.name}! نتمنى لك وقتًا ممتعًا."
-            )
+            welcome_title = str(config.get("custom_welcome_title") or ("🎉 عضو جديد انضم إلى REX!" if config else "🎉 أهلاً بك في السيرفر!"))
+            custom_message = str(config.get("custom_welcome_message") or "").strip()
+            if custom_message:
+                welcome_text = (
+                    custom_message.replace("{name}", member.display_name)
+                    .replace("{mention}", member.mention)
+                    .replace("{server}", member.guild.name)
+                )
+                if member.mention not in welcome_text:
+                    welcome_text += f" {member.mention}"
+            else:
+                welcome_text = (
+                    f"يا هلا {member.mention}، نورت مجتمع REX! نتمنى لك وقتًا ممتعًا في البقاء والقتال والحروب."
+                    if config else
+                    f"يا هلا {member.mention}، نورت سيرفر {member.guild.name}! نتمنى لك وقتًا ممتعًا."
+                )
+            image_caption = custom_message or f"مرحبًا بك في {member.guild.name}!"
             if questions_enabled:
                 welcome_text += "\n\n🌍 اختر لغتك من القائمة أسفل الترحيب، ثم أكمل أسئلة ماينكرافت. / Choose your language below, then answer the Minecraft questions."
             card=discord.Embed(
@@ -2599,7 +2635,7 @@ class GameCommunityCog(commands.Cog):
             card.set_image(url="attachment://rex-welcome.gif")
             try:
                 welcome_file=discord.File(
-                    io.BytesIO(make_welcome_art(member,avatar,background)),
+                    io.BytesIO(make_welcome_art(member,avatar,background,image_caption)),
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
@@ -3162,10 +3198,7 @@ class GameCommunityCog(commands.Cog):
         text = message.content.strip().casefold()
         if text in {"stay breaks", "staybreaks", "stay_breaks", "ستاى بريكس",
                     "سوي سيرفر ماينكرافت", "سوي سيرفر ماينكرافت بس", "setup rex"}:
-            if not isinstance(message.author, discord.Member) or not (
-                message.author.guild_permissions.administrator
-                or message.author.guild_permissions.manage_guild
-            ):
+            if not isinstance(message.author, discord.Member) or message.author.id != message.guild.owner_id:
                 return
             try:
                 await self._send_stay_breaks_preview(message.channel, message.author.id)
@@ -3184,15 +3217,101 @@ class GameCommunityCog(commands.Cog):
 
     @app_commands.command(name="setup_rex", description="معاينة بناء سيرفر REX قبل التأكيد")
     @app_commands.guild_only()
-    @app_commands.checks.has_permissions(manage_guild=True, manage_channels=True, manage_roles=True)
     async def setup_rex_command(self, interaction: discord.Interaction):
+        if interaction.guild is None or interaction.user.id != interaction.guild.owner_id:
+            await interaction.response.send_message(
+                "أمر إنشاء REX متاح لمالك السيرفر الأصلي فقط.",
+                ephemeral=True,
+            )
+            return
         await self._respond_stay_breaks_preview(interaction)
 
     @app_commands.command(name="stay_breaks", description="معاينة إنشاء Stay Breaks بأنظمة REX قبل التأكيد")
     @app_commands.guild_only()
-    @app_commands.checks.has_permissions(manage_guild=True, manage_channels=True, manage_roles=True)
     async def stay_breaks_command(self, interaction: discord.Interaction):
+        if interaction.guild is None or interaction.user.id != interaction.guild.owner_id:
+            await interaction.response.send_message(
+                "أمر إنشاء Stay Breaks متاح لمالك السيرفر الأصلي فقط.",
+                ephemeral=True,
+            )
+            return
         await self._respond_stay_breaks_preview(interaction)
+
+    @app_commands.command(name="welcome_image", description="رفع خلفية الترحيب التي تظهر مع صورة العضو واسمه")
+    @app_commands.guild_only()
+    @app_commands.describe(
+        image="ارفع صورة الخلفية التي تريد استخدامها في بطاقة الترحيب",
+        message="النص الذي يظهر أسفل اسم العضو. يمكنك استخدام {name} و{server} و{mention}",
+    )
+    async def welcome_image_command(
+        self,
+        interaction: discord.Interaction,
+        image: discord.Attachment,
+        message: str = "نورت السيرفر!",
+    ):
+        guild = interaction.guild
+        if guild is None or interaction.user.id != guild.owner_id:
+            await interaction.response.send_message(
+                "أمر تغيير صورة الترحيب محجوز لمالك السيرفر الأصلي فقط.",
+                ephemeral=True,
+            )
+            return
+        if image.size > 3 * 1024 * 1024:
+            await interaction.response.send_message("حجم الصورة أكبر من 3 ميجابايت.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            raw = await image.read()
+            with Image.open(io.BytesIO(raw)) as uploaded:
+                uploaded.seek(0)
+                prepared = ImageOps.fit(
+                    uploaded.convert("RGB"),
+                    (1200, 520),
+                    method=Image.Resampling.LANCZOS,
+                )
+            output = io.BytesIO()
+            prepared.save(output, format="PNG", optimize=True)
+            payload = output.getvalue()
+            if len(payload) > 3 * 1024 * 1024:
+                raise ValueError("الصورة الناتجة أكبر من 3 ميجابايت.")
+            directory = Path("/data/welcome-backgrounds")
+            await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+            target = directory / f"{guild.id}.png"
+            await asyncio.to_thread(target.write_bytes, payload)
+
+            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+            if not isinstance(config, dict):
+                config = {}
+            config["custom_welcome_message"] = str(message).strip()[:110] or "نورت السيرفر!"
+            config["custom_welcome_title"] = "🎉 أهلاً بك في {server}!"
+            config["custom_welcome_image_enabled"] = True
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+
+            avatar = None
+            try:
+                avatar = await interaction.user.display_avatar.read()
+            except discord.HTTPException:
+                pass
+            preview_caption = config["custom_welcome_message"].replace(
+                "{name}", interaction.user.display_name
+            ).replace("{server}", guild.name).replace("{mention}", f"@{interaction.user.display_name}")
+            preview_bytes = make_welcome_art(interaction.user, avatar, payload, preview_caption)
+            preview = discord.File(io.BytesIO(preview_bytes), filename="welcome-preview.gif")
+            embed = discord.Embed(
+                title="✅ تم حفظ صورة الترحيب",
+                description=(
+                    "ستستخدم هذه الخلفية عند دخول أي عضو جديد. "
+                    "سيضيف البوت صورة العضو واسمه داخل التصميم، ويضع المنشن والنص في رسالة الترحيب."
+                ),
+                colour=discord.Colour(0x7652D6),
+            )
+            embed.set_image(url="attachment://welcome-preview.gif")
+            await interaction.followup.send(embed=embed, file=preview, ephemeral=True)
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            await interaction.followup.send(f"الصورة غير صالحة أو تعذر حفظها: {str(exc)[:250]}", ephemeral=True)
+        except Exception as exc:
+            self.bot.logger.exception("Could not save custom welcome image for guild %s", guild.id)
+            await interaction.followup.send(f"تعذر حفظ صورة الترحيب: {str(exc)[:250]}", ephemeral=True)
 
 
 async def setup(bot):
