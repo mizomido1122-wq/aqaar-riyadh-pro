@@ -1522,6 +1522,7 @@ class DeleteChannelsPickerView(discord.ui.View):
 
     def __init__(self, guild: discord.Guild, owner_id: int, channels):
         super().__init__(timeout=300)
+        self.guild = guild
         self.guild_id = guild.id
         self.owner_id = owner_id
         self.channels = list(channels)
