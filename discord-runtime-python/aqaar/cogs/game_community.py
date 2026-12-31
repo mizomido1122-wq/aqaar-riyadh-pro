@@ -3351,6 +3351,20 @@ class GameCommunityCog(commands.Cog):
             str(channel.topic or ""),
         )
         if not match:
+            # Bundled default Minecraft welcome art for guilds without a custom upload.
+            default_path = Path(__file__).with_name("rex-minecraft-welcome.jpg")
+            try:
+                if default_path.is_file():
+                    payload = await asyncio.to_thread(default_path.read_bytes)
+                    if payload and len(payload) <= 8 * 1024 * 1024:
+                        with Image.open(io.BytesIO(payload)) as check:
+                            check.verify()
+                        return payload
+            except Exception:
+                self.bot.logger.exception(
+                    "Could not read bundled Minecraft welcome image for guild %s",
+                    channel.guild.id,
+                )
             return None
         url = match.group(1)
         parsed = urlsplit(url)
