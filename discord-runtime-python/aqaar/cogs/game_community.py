@@ -3039,109 +3039,140 @@ class GameCommunityCog(commands.Cog):
 
     @staticmethod
     def _extract_rex_stream(url: str) -> tuple[str, str, int | None, dict[str, str]]:
-        import os
-        import tempfile
+        import json
+        import urllib.request
+        from urllib.parse import urlencode
         import yt_dlp
 
         parsed = urlsplit(url)
         host = (parsed.hostname or "").lower().rstrip(".")
         is_youtube = host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be"
-        options = {
-            # Audio-only extraction: never download or send the video track.
+        is_spotify = (
+            host == "spotify.com" or host.endswith(".spotify.com")
+            or host == "spotify.link" or host.endswith(".spotify.link")
+        )
+
+        base_options = {
             "format": "bestaudio[acodec!=none]/best[acodec!=none]",
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
-            "socket_timeout": 35,
-            "retries": 3,
-            "fragment_retries": 3,
-            "extractor_retries": 2,
+            "socket_timeout": 20,
+            "retries": 2,
+            "fragment_retries": 2,
+            "extractor_retries": 1,
             "ignoreerrors": False,
         }
-        if is_youtube:
-            options["extractor_args"] = {
-                "youtube": {
-                    # mweb is the recommended client when using a PO-token provider.
-                    # web_safari is a fallback for videos that expose HLS audio.
-                    "player_client": ["mweb", "tv", "web_safari"],
-                },
-                "youtubepot-bgutilscript": {
-                    "server_home": ["/opt/bgutil-ytdlp-pot-provider/server"],
-                },
-            }
 
-        # Never put YouTube cookies in source code or logs. Railway can provide
-        # them as a sealed environment variable, or as a mounted file.
-        temporary_cookie_path = None
-        if is_youtube:
-            cookie_text = os.environ.get("YOUTUBE_COOKIES", "").strip()
-            cookie_file = os.environ.get("YOUTUBE_COOKIES_FILE", "").strip()
-            if cookie_text:
-                temp = tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    prefix="rex-youtube-",
-                    suffix=".cookies.txt",
-                    delete=False,
-                )
-                temporary_cookie_path = temp.name
+        def _valid_entry(info):
+            if not isinstance(info, dict):
+                return None
+            if info.get("entries"):
+                for entry in info.get("entries") or []:
+                    if isinstance(entry, dict) and entry.get("url"):
+                        duration = entry.get("duration")
+                        try:
+                            duration = int(duration) if duration is not None else None
+                        except (TypeError, ValueError):
+                            duration = None
+                        if duration is None or duration <= 7200:
+                            return entry
+                return None
+            return info if info.get("url") else None
+
+        def _metadata_search_query():
+            # Use public oEmbed metadata only. No Spotify audio, DRM, or private
+            # playback endpoints are accessed.
+            endpoint = (
+                "https://open.spotify.com/oembed"
+                if is_spotify else "https://www.youtube.com/oembed"
+            )
+            params = {"url": url}
+            if is_youtube:
+                params["format"] = "json"
+            request_url = endpoint + "?" + urlencode(params)
+            request = urllib.request.Request(
+                request_url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; AQAR-REX/1.0)"},
+            )
+            with urllib.request.urlopen(request, timeout=12) as response:
+                payload = json.loads(response.read(512 * 1024).decode("utf-8"))
+            title = str(payload.get("title") or "").strip()
+            author = str(payload.get("author_name") or "").strip()
+            if not title:
+                raise ValueError("لم أستطع قراءة عنوان المقطع من الرابط.")
+            return " ".join(part for part in (title, author) if part).strip()
+
+        info = None
+        extraction_errors = []
+        if not is_spotify:
+            attempts = [base_options]
+            if is_youtube:
+                # Do not reuse a possibly expired browser session from Railway.
+                # Let the installed PO-token provider generate fresh public tokens.
+                attempts = []
+                for clients in (["mweb"], ["default", "mweb"], ["web_safari"]):
+                    attempt = dict(base_options)
+                    attempt["extractor_args"] = {
+                        "youtube": {"player_client": clients},
+                        "youtubepot-bgutilscript": {
+                            "server_home": ["/opt/bgutil-ytdlp-pot-provider/server"],
+                        },
+                    }
+                    attempts.append(attempt)
+
+            for attempt_number, options in enumerate(attempts, start=1):
                 try:
-                    os.chmod(temporary_cookie_path, 0o600)
-                    temp.write(cookie_text)
-                finally:
-                    temp.close()
-                options["cookiefile"] = temporary_cookie_path
-            elif cookie_file:
-                if not Path(cookie_file).is_file():
-                    raise RuntimeError(
-                        "ملف كوكيز YouTube المحدد غير موجود على الخادم. "
-                        "تحقق من قيمة YOUTUBE_COOKIES_FILE."
+                    with yt_dlp.YoutubeDL(options) as downloader:
+                        candidate = downloader.extract_info(url, download=False)
+                    info = _valid_entry(candidate)
+                    if info:
+                        break
+                    extraction_errors.append("لم يُرجع المصدر رابط بث مباشر")
+                except Exception as exc:
+                    extraction_errors.append(str(exc)[:220])
+                    if not is_youtube:
+                        break
+
+        # Spotify supplies public item metadata, not a playable full-track
+        # stream for third-party Discord bots. If YouTube blocks the host,
+        # search a public SoundCloud copy automatically instead of asking the
+        # server owner to refresh cookies.
+        should_search_soundcloud = is_spotify or (is_youtube and info is None)
+        if should_search_soundcloud:
+            try:
+                query = _metadata_search_query()
+                search_options = dict(base_options)
+                search_options["noplaylist"] = False
+                with yt_dlp.YoutubeDL(search_options) as downloader:
+                    search_result = downloader.extract_info(
+                        "scsearch5:" + query,
+                        download=False,
                     )
-                options["cookiefile"] = cookie_file
+                info = _valid_entry(search_result)
+                if info:
+                    info = dict(info)
+                    info["_rex_fallback_source"] = "SoundCloud"
+            except Exception as exc:
+                extraction_errors.append("SoundCloud fallback: " + str(exc)[:180])
 
-        try:
-            with yt_dlp.YoutubeDL(options) as downloader:
-                info = downloader.extract_info(url, download=False)
-        except yt_dlp.utils.DownloadError as exc:
-            detail = str(exc)
-            normalized = detail.lower()
-            if is_youtube and (
-                "sign in to confirm" in normalized
-                or "login_required" in normalized
-                or "confirm you're not a bot" in normalized
-            ):
-                if not options.get("cookiefile"):
-                    raise RuntimeError(
-                        "يوتيوب رفض تشغيل الرابط من خادم الاستضافة وطلب التحقق من الحساب. "
-                        "هذا الحظر من YouTube وليس من Discord. يمكن تجربة رابط من SoundCloud، "
-                        "أو إعداد متغير YOUTUBE_COOKIES في Railway باستخدام ملف جلسة مؤقت "
-                        "من حساب مخصص. لا ترسل ملف الكوكيز في الدردشة."
-                    ) from exc
+        info = _valid_entry(info)
+        if not info:
+            if is_youtube:
                 raise RuntimeError(
-                    "يوتيوب رفض جلسة التحقق المحفوظة أو انتهت صلاحيتها. "
-                    "حدّث ملف YOUTUBE_COOKIES في Railway ثم أعد المحاولة."
-                ) from exc
-            if is_youtube and "no player url available" in normalized:
+                    "YouTube رفض التشغيل من خادم الاستضافة، ولم أجد نسخة عامة مطابقة في SoundCloud. "
+                    "ما يحتاج منك كوكيز أو إعدادات؛ جرّب رابطًا عامًا آخر."
+                )
+            if is_spotify:
                 raise RuntimeError(
-                    "يوتيوب لم يرسل بيانات مشغّل الفيديو لهذا الرابط. "
-                    "جهزت استخراج الصوت عبر عملاء YouTube البديلة ومزوّد PO Token، "
-                    "لكن قد يظل بعض المحتوى الخاص أو المقيّد غير متاح."
-                ) from exc
-            raise RuntimeError(
-                f"تعذر استخراج الصوت من الرابط: {detail[:180]}"
-            ) from exc
-        finally:
-            if temporary_cookie_path:
-                try:
-                    Path(temporary_cookie_path).unlink(missing_ok=True)
-                except OSError:
-                    pass
+                    "لم أجد نسخة عامة لهذا المقطع في SoundCloud. Spotify لا يوفّر بث الأغنية الكامل للبوتات الخارجية."
+                )
+            detail = extraction_errors[-1] if extraction_errors else "المصدر لم يعط رابط صوت"
+            raise RuntimeError(f"تعذر استخراج الصوت من الرابط: {detail[:180]}")
 
-        if not isinstance(info, dict) or info.get("entries"):
-            raise ValueError("هذا الرابط لا يشير إلى مقطع واحد قابل للتشغيل.")
         stream_url = info.get("url")
         if not stream_url:
-            raise ValueError("لم أجد رابط بث صوتي لهذا الفيديو.")
+            raise ValueError("لم أجد رابط بث صوتي لهذا الرابط.")
         duration = info.get("duration")
         try:
             duration = int(duration) if duration is not None else None
@@ -3149,7 +3180,17 @@ class GameCommunityCog(commands.Cog):
             duration = None
         if duration is not None and duration > 7200:
             raise ValueError("مدة المقطع تتجاوز ساعتين. اختر مقطعًا أقصر.")
-        return str(stream_url), str(info.get("title") or "مقطع صوتي"), duration, dict(info.get("http_headers") or {})
+
+        title = str(info.get("title") or "مقطع صوتي")
+        fallback_source = info.get("_rex_fallback_source")
+        if fallback_source:
+            title = f"{title} (نسخة عامة من {fallback_source})"
+        return (
+            str(stream_url),
+            title,
+            duration,
+            dict(info.get("http_headers") or {}),
+        )
 
     async def play_rex_media(self, guild: discord.Guild, url: str) -> str:
         parsed = urlsplit(url)
@@ -3157,19 +3198,12 @@ class GameCommunityCog(commands.Cog):
         if parsed.scheme != "https" or not host or parsed.username or parsed.password:
             raise ValueError("استخدم رابط HTTPS عامًا وصحيحًا.")
 
-        # Spotify does not expose full-track audio streams to third-party bots.
-        # Do not attempt to bypass its DRM or scrape its protected playback.
-        if host == "spotify.com" or host.endswith(".spotify.com"):
-            raise ValueError(
-                "روابط Spotify لا توفر بث الأغاني الكامل للبوتات الخارجية. "
-                "أرسل رابطًا عامًا من TikTok أو SoundCloud أو رابط ملف صوتي مباشر بدلًا منه."
-            )
-
         allowed_domains = (
             "youtube.com", "youtu.be", "soundcloud.com", "vimeo.com", "twitch.tv",
             "tiktok.com", "instagram.com", "facebook.com", "fb.watch",
             "x.com", "twitter.com", "reddit.com", "redd.it",
             "dailymotion.com", "dai.ly", "bandcamp.com", "mixcloud.com",
+            "spotify.com", "spotify.link",
         )
         media_path = (parsed.path or "").lower().split("?", 1)[0]
         direct_audio = media_path.endswith((
