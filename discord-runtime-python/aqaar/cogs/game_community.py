@@ -1329,6 +1329,61 @@ class RexWelcomeChannelPickerView(discord.ui.View):
         self.add_item(RexWelcomeChannelSelect(bot))
 
 
+class RexAdhkarIntervalModal(discord.ui.Modal, title="تحديد وقت نشر الأذكار"):
+    interval_minutes = discord.ui.TextInput(
+        label="الفاصل بالدقائق (0 إلى 10080)",
+        placeholder="مثال: 15 أو 60 أو 180، واكتب 0 للإيقاف",
+        default="60",
+        min_length=1,
+        max_length=5,
+        required=True,
+    )
+
+    def __init__(self, bot):
+        super().__init__(timeout=180)
+        self.bot = bot
+
+    async def on_submit(self, interaction: discord.Interaction):
+        panel = RexAdminPanelView(self.bot)
+        if not await panel._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الإعداد مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        guild = interaction.guild
+        cog = self.bot.get_cog("GameCommunityCog")
+        if guild is None or cog is None:
+            await interaction.response.send_message(
+                "وحدة الأذكار غير جاهزة.",
+                ephemeral=True,
+            )
+            return
+        try:
+            minutes = int(str(self.interval_minutes.value).strip())
+        except ValueError:
+            await interaction.response.send_message(
+                "اكتب عدد الدقائق كرقم صحيح.",
+                ephemeral=True,
+            )
+            return
+        if minutes < 0 or minutes > 10080:
+            await interaction.response.send_message(
+                "الحد من 0 إلى 10080 دقيقة. اكتب 0 لإيقاف النشر.",
+                ephemeral=True,
+            )
+            return
+        try:
+            result = await cog.set_adhkar_schedule(guild, minutes)
+            await interaction.response.send_message(result, ephemeral=True)
+        except (RuntimeError, ValueError, discord.Forbidden, discord.HTTPException) as exc:
+            await interaction.response.send_message(
+                f"تعذر ضبط جدول الأذكار: {str(exc)[:250]}",
+                ephemeral=True,
+            )
+
+
+
 class RexVoiceChannelSelect(discord.ui.ChannelSelect):
     def __init__(self, bot):
         self.bot = bot
@@ -1858,6 +1913,25 @@ class RexAdminPanelView(discord.ui.View):
             "⏹️ تم إيقاف التشغيل." if stopped else "لا يوجد مقطع يعمل حاليًا.",
             ephemeral=True,
         )
+
+
+
+
+    @discord.ui.button(
+        label="وقت نشر الأذكار",
+        style=discord.ButtonStyle.success,
+        emoji="⏱️",
+        custom_id="rex:admin:adhkar_interval",
+        row=4,
+    )
+    async def choose_adhkar_interval(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الإعداد مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_modal(RexAdhkarIntervalModal(self.bot))
 
 
 
