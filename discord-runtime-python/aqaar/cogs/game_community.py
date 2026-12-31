@@ -3431,26 +3431,63 @@ class GameCommunityCog(commands.Cog):
                 avatar=await member.display_avatar.read()
             except discord.HTTPException:
                 self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
+
+            # Discord updates member_count for the join event; use it for both
+            # the new member's ordinal and the current server total.
+            member_total = int(
+                member.guild.member_count or len(member.guild.members) or 1
+            )
+            member_number = max(1, member_total)
             server_display_name = str(
                 config.get("custom_welcome_server_name") or member.guild.name
             ).strip()[:40] or member.guild.name
             welcome_title = str(
                 config.get("custom_welcome_title") or "🎉 أهلاً بك في {server}!"
             ).replace("{server}", server_display_name)
+
             custom_message = str(config.get("custom_welcome_message") or "").strip()
             if custom_message:
-                welcome_text = (
-                    custom_message.replace("{name}", member.display_name)
-                    .replace("{mention}", member.mention)
-                    .replace("{server}", server_display_name)
-                )
+                welcome_text = custom_message
+                replacements = {
+                    "{name}": member.display_name,
+                    "{mention}": member.mention,
+                    "{server}": server_display_name,
+                    "{number}": str(member_number),
+                    "{member_number}": str(member_number),
+                    "{count}": str(member_total),
+                    "{members}": str(member_total),
+                    "{member_count}": str(member_total),
+                    "{total_members}": str(member_total),
+                }
+                for marker, value in replacements.items():
+                    welcome_text = welcome_text.replace(marker, value)
                 if member.mention not in welcome_text:
                     welcome_text += f" {member.mention}"
+                if not any(
+                    marker in custom_message
+                    for marker in ("{number}", "{member_number}")
+                ):
+                    welcome_text += (
+                        f"\n🎉 أنت العضو رقم **{member_number}** في السيرفر."
+                    )
+                if not any(
+                    marker in custom_message
+                    for marker in ("{count}", "{members}", "{member_count}", "{total_members}")
+                ):
+                    welcome_text += (
+                        f"\n👥 عدد الأعضاء الآن: **{member_total}**."
+                    )
             else:
                 welcome_text = (
-                    f"يا هلا {member.mention}، نورت سيرفر {server_display_name}! نتمنى لك وقتًا ممتعًا."
+                    f"يا هلا {member.mention}، نورت **{server_display_name}**!\n"
+                    f"🎉 أنت العضو رقم **{member_number}** في السيرفر.\n"
+                    f"👥 عدد الأعضاء الآن: **{member_total}**.\n"
+                    "نتمنى لك وقتًا ممتعًا!"
                 )
-            image_caption = welcome_text.replace(member.mention, f"@{member.display_name}")[:110] or f"مرحبًا بك في {server_display_name}!"
+
+            image_caption = (
+                f"العضو رقم {member_number} • إجمالي الأعضاء {member_total}"
+            )[:110]
             if questions_enabled:
                 welcome_text += "\n\n📝 أكمل أسئلة الانضمام التي تظهر لك من Discord قبل دخول قنوات المجتمع."
             card=discord.Embed(
@@ -3458,11 +3495,19 @@ class GameCommunityCog(commands.Cog):
                 description=welcome_text,
                 colour=discord.Colour(0x7652D6)
             )
-            card.set_author(name=f"أهلاً بك يا {member.display_name}",icon_url=member.display_avatar.url)
+            card.set_author(
+                name=f"{server_display_name} • أهلاً بك يا {member.display_name}",
+                icon_url=member.display_avatar.url,
+            )
+            card.set_footer(
+                text=f"{server_display_name} • العضو رقم {member_number}"
+            )
             card.set_image(url="attachment://rex-welcome.gif")
             try:
                 welcome_file=discord.File(
-                    io.BytesIO(make_welcome_art(member,avatar,background,image_caption,server_display_name)),
+                    io.BytesIO(make_welcome_art(
+                        member, avatar, background, image_caption, server_display_name
+                    )),
                     filename="rex-welcome.gif"
                 )
                 await welcome.send(
@@ -3472,7 +3517,10 @@ class GameCommunityCog(commands.Cog):
                     view=None,
                     allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
                 )
-                self.bot.logger.info("REX animated welcome sent for member %s in guild %s",member.id,member.guild.id)
+                self.bot.logger.info(
+                    "REX animated welcome sent for member %s in guild %s (member %s/%s)",
+                    member.id, member.guild.id, member_number, member_total
+                )
             except (discord.HTTPException,ValueError):
                 self.bot.logger.exception("Could not send REX welcome card for member %s",member.id)
         if config:
