@@ -2615,8 +2615,12 @@ class GameCommunityCog(commands.Cog):
             raise RuntimeError("البوت يحتاج View Channel وConnect وSpeak في القناة الصوتية.")
         try:
             import nacl  # noqa: F401
-        except ImportError as exc:
-            raise RuntimeError("دعم الصوت غير مثبت في هذا الإصدار من البوت.") from exc
+            if not discord.opus.is_loaded():
+                discord.opus.load_default()
+        except (ImportError, OSError) as exc:
+            raise RuntimeError(
+                "دعم الصوت أو مكتبة Opus غير جاهزين. تحقق من PyNaCl وlibopus."
+            ) from exc
 
         voice_client = guild.voice_client
         if voice_client and voice_client.is_connected():
