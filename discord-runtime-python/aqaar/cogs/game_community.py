@@ -3003,15 +3003,26 @@ class GameCommunityCog(commands.Cog):
         host = (parsed.hostname or "").lower().rstrip(".")
         is_youtube = host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be"
         options = {
+            # Audio-only extraction: never download or send the video track.
             "format": "bestaudio/best",
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
-            "socket_timeout": 25,
-            "retries": 2,
-            "fragment_retries": 2,
-            "extractor_retries": 1,
+            "socket_timeout": 35,
+            "retries": 3,
+            "fragment_retries": 3,
+            "extractor_retries": 2,
             "ignoreerrors": False,
+            "extractor_args": {
+                "youtube": {
+                    # mweb is the recommended client when using a PO-token provider.
+                    # web_safari is a fallback for videos that expose HLS audio.
+                    "player_client": ["mweb", "web_safari"],
+                },
+                "youtubepot-bgutilscript": {
+                    "server_home": ["/opt/bgutil-ytdlp-pot-provider/server"],
+                },
+            },
         }
 
         # Never put YouTube cookies in source code or logs. Railway can provide
@@ -3065,8 +3076,14 @@ class GameCommunityCog(commands.Cog):
                     "يوتيوب رفض جلسة التحقق المحفوظة أو انتهت صلاحيتها. "
                     "حدّث ملف YOUTUBE_COOKIES في Railway ثم أعد المحاولة."
                 ) from exc
+            if is_youtube and "no player url available" in normalized:
+                raise RuntimeError(
+                    "يوتيوب لم يرسل بيانات مشغّل الفيديو لهذا الرابط. "
+                    "جهزت استخراج الصوت عبر عملاء YouTube البديلة ومزوّد PO Token، "
+                    "لكن قد يظل بعض المحتوى الخاص أو المقيّد غير متاح."
+                ) from exc
             raise RuntimeError(
-                f"تعذر استخراج البث من الرابط: {detail[:180]}"
+                f"تعذر استخراج الصوت من الرابط: {detail[:180]}"
             ) from exc
         finally:
             if temporary_cookie_path:
