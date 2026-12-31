@@ -1641,6 +1641,108 @@ class RexAdminPanelView(discord.ui.View):
         )
 
 
+
+    @discord.ui.button(
+        label="إنشاء قناة الأذكار",
+        style=discord.ButtonStyle.success,
+        emoji="🕌",
+        custom_id="rex:admin:setup_adhkar",
+        row=4,
+    )
+    async def setup_adhkar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None or interaction.guild is None:
+            await interaction.response.send_message(
+                "وحدة الأذكار غير جاهزة.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            result = await cog.setup_adhkar_channel(interaction.guild)
+            await interaction.followup.send(result, ephemeral=True)
+        except (PermissionError, RuntimeError, discord.Forbidden, discord.HTTPException, aiohttp.ClientError) as exc:
+            self.bot.logger.exception(
+                "Could not configure REX adhkar channel in guild %s",
+                interaction.guild_id,
+            )
+            await interaction.followup.send(
+                f"تعذر تجهيز قناة الأذكار: {str(exc)[:280]}",
+                ephemeral=True,
+            )
+
+    @discord.ui.button(
+        label="تحديد روم صوتي",
+        style=discord.ButtonStyle.primary,
+        emoji="🔊",
+        custom_id="rex:admin:choose_voice_channel",
+        row=4,
+    )
+    async def choose_voice_channel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_message(
+            "اختر القناة الصوتية التي تريد أن يدخلها البوت:",
+            view=RexVoiceChannelPickerView(self.bot),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="تشغيل رابط فيديو",
+        style=discord.ButtonStyle.primary,
+        emoji="▶️",
+        custom_id="rex:admin:play_media",
+        row=4,
+    )
+    async def play_media(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "تشغيل الصوت مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_modal(RexPlayUrlModal(self.bot))
+
+    @discord.ui.button(
+        label="إيقاف الصوت",
+        style=discord.ButtonStyle.danger,
+        emoji="⏹️",
+        custom_id="rex:admin:stop_media",
+        row=4,
+    )
+    async def stop_media(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الزر مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None or interaction.guild is None:
+            await interaction.response.send_message(
+                "وحدة الصوت غير جاهزة.",
+                ephemeral=True,
+            )
+            return
+        stopped = await cog.stop_rex_voice(interaction.guild)
+        await interaction.response.send_message(
+            "⏹️ تم إيقاف التشغيل." if stopped else "لا يوجد مقطع يعمل حاليًا.",
+            ephemeral=True,
+        )
+
+
+
+
 class RexEnglishChannelsConfirmView(discord.ui.View):
     def __init__(self, bot, guild_id: int, user_id: int):
         super().__init__(timeout=60)
