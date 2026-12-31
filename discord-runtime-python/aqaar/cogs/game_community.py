@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import json
 import re
 import time
 from urllib.parse import urlsplit
@@ -597,6 +598,58 @@ def make_welcome_art(
     )
 
 
+def make_adhkar_banner(seed: int = 0) -> bytes:
+    """Create a lightweight Islamic geometric banner locally; no external image service is required."""
+    import math
+
+    width, height = 1200, 360
+    image = Image.new("RGB", (width, height))
+    pixels = image.load()
+    palettes = [
+        ((5, 35, 42), (14, 91, 83), (228, 190, 115)),
+        ((18, 25, 52), (55, 52, 105), (221, 190, 130)),
+        ((20, 40, 35), (42, 92, 68), (218, 197, 138)),
+        ((26, 29, 48), (76, 66, 104), (230, 204, 145)),
+    ]
+    top, bottom, accent = palettes[seed % len(palettes)]
+    for y in range(height):
+        t = y / max(1, height - 1)
+        for x in range(width):
+            glow = max(0.0, 1.0 - abs(x / width - 0.5) * 1.5)
+            pixels[x, y] = tuple(
+                int(top[i] * (1 - t) + bottom[i] * t + glow * (8 if i == 1 else 4))
+                for i in range(3)
+            )
+
+    draw = ImageDraw.Draw(image, "RGBA")
+    # Repeating eight-point geometric stars.
+    for cx in range(30, width + 80, 125):
+        for cy in range(-35, height + 40, 105):
+            radius = 34
+            points = []
+            for n in range(16):
+                angle = math.pi * n / 8
+                r = radius if n % 2 == 0 else radius * 0.43
+                points.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r))
+            draw.polygon(points, outline=(*accent, 55), width=2)
+            draw.ellipse((cx-5, cy-5, cx+5, cy+5), fill=(*accent, 95))
+
+    # A simple arch motif in the centre.
+    draw.rounded_rectangle(
+        (width * 0.37, 34, width * 0.63, height + 85),
+        radius=135, outline=(*accent, 155), width=5
+    )
+    draw.arc((width * 0.405, 70, width * 0.595, 280), 180, 360,
+             fill=(255, 245, 215, 165), width=3)
+    draw.line((width * 0.5, 70, width * 0.5, 286), fill=(*accent, 80), width=2)
+    draw.ellipse((width * 0.485, 145, width * 0.515, 175),
+                 outline=(255, 245, 215, 190), width=3)
+
+    output = io.BytesIO()
+    image.save(output, format="PNG", optimize=True)
+    return output.getvalue()
+
+
 TICKET_REASONS = [
     discord.SelectOption(label="بلاغ على لاعب", value="player_report", emoji="🚨", description="غش أو تخريب أو إساءة"),
     discord.SelectOption(label="مشكلة تقنية", value="technical", emoji="🧰", description="مشكلة دخول أو خلل"),
@@ -1155,6 +1208,151 @@ class RexWelcomeChannelPickerView(discord.ui.View):
     def __init__(self, bot):
         super().__init__(timeout=120)
         self.add_item(RexWelcomeChannelSelect(bot))
+
+
+class RexVoiceChannelSelect(discord.ui.ChannelSelect):
+    def __init__(self, bot):
+        self.bot = bot
+        super().__init__(
+            channel_types=[discord.ChannelType.voice],
+            placeholder="اختر القناة الصوتية التي يدخلها البوت",
+            min_values=1,
+            max_values=1,
+            custom_id="rex:admin:voice_channel_select",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        panel = RexAdminPanelView(self.bot)
+        if not await panel._authorized(interaction):
+            await interaction.response.send_message(
+                "هذا الإعداد مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message(
+                "افتح القائمة من داخل السيرفر.",
+                ephemeral=True,
+            )
+            return
+        selected = self.values[0] if self.values else None
+        selected_id = getattr(selected, "id", None)
+        channel = guild.get_channel(int(selected_id)) if selected_id else None
+        if not isinstance(channel, discord.VoiceChannel):
+            await interaction.response.send_message(
+                "اختر قناة صوتية عادية من القائمة.",
+                ephemeral=True,
+            )
+            return
+        bot_member = guild.me
+        if bot_member is None:
+            await interaction.response.send_message(
+                "تعذر العثور على حساب البوت داخل السيرفر.",
+                ephemeral=True,
+            )
+            return
+        permissions = channel.permissions_for(bot_member)
+        if not all((
+            permissions.view_channel,
+            permissions.connect,
+            permissions.speak,
+        )):
+            await interaction.response.send_message(
+                "البوت يحتاج صلاحيات View Channel وConnect وSpeak في القناة المختارة.",
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message(
+                "وحدة الصوت غير جاهزة حاليًا.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            await cog.connect_rex_voice(guild, channel)
+            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+            if not isinstance(config, dict):
+                config = {}
+            config["rex_voice_channel_id"] = channel.id
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+            await interaction.followup.send(
+                f"✅ دخل البوت القناة الصوتية {channel.mention} وحفظ اختيارك.",
+                ephemeral=True,
+            )
+        except (discord.Forbidden, discord.HTTPException, RuntimeError) as exc:
+            self.bot.logger.exception(
+                "REX could not join voice channel %s in guild %s",
+                channel.id, guild.id,
+            )
+            await interaction.followup.send(
+                f"تعذر دخول القناة الصوتية: {str(exc)[:250]}",
+                ephemeral=True,
+            )
+
+
+class RexVoiceChannelPickerView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=120)
+        self.add_item(RexVoiceChannelSelect(bot))
+
+
+class RexPlayUrlModal(discord.ui.Modal, title="تشغيل رابط صوت أو فيديو"):
+    media_url = discord.ui.TextInput(
+        label="رابط الفيديو أو الصوت",
+        placeholder="https://www.youtube.com/watch?v=...",
+        required=True,
+        max_length=500,
+    )
+
+    def __init__(self, bot):
+        super().__init__(timeout=180)
+        self.bot = bot
+
+    async def on_submit(self, interaction: discord.Interaction):
+        panel = RexAdminPanelView(self.bot)
+        if not await panel._authorized(interaction):
+            await interaction.response.send_message(
+                "تشغيل الصوت مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message(
+                "هذا الخيار يعمل داخل السيرفر فقط.",
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None:
+            await interaction.response.send_message(
+                "وحدة تشغيل الصوت غير جاهزة.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            title = await cog.play_rex_media(guild, str(self.media_url.value).strip())
+            await interaction.followup.send(
+                f"▶️ بدأ التشغيل: **{discord.utils.escape_markdown(title)[:180]}**",
+                ephemeral=True,
+            )
+        except (ValueError, RuntimeError, discord.HTTPException) as exc:
+            await interaction.followup.send(
+                f"تعذر تشغيل الرابط: {str(exc)[:300]}",
+                ephemeral=True,
+            )
+        except Exception as exc:
+            self.bot.logger.exception(
+                "REX media playback failed in guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"حدث خطأ أثناء تشغيل الرابط: {str(exc)[:220]}",
+                ephemeral=True,
+            )
 
 
 class RexAdminPanelView(discord.ui.View):
