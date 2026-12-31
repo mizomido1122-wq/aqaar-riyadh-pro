@@ -3424,16 +3424,9 @@ class GameCommunityCog(commands.Cog):
         # Prefer the system channel selected in the AQAR dashboard or via /welcome-channel.
         configured_channel = member.guild.get_channel(int(config.get("welcome_channel_id", 0) or 0))
         welcome = configured_channel if isinstance(configured_channel, discord.TextChannel) else member.guild.system_channel
-        if isinstance(welcome,discord.TextChannel):
-            avatar=None
-            background = await self._load_custom_welcome_background(welcome)
-            try:
-                avatar=await member.display_avatar.read()
-            except discord.HTTPException:
-                self.bot.logger.warning("Could not download avatar for new REX member %s",member.id)
-
-            # Discord updates member_count for the join event; use it for both
-            # the new member's ordinal and the current server total.
+        if isinstance(welcome, discord.TextChannel):
+            # Discord updates member_count for the join event; use it for the
+            # member's displayed ordinal and the current server total.
             member_total = int(
                 member.guild.member_count or len(member.guild.members) or 1
             )
@@ -3485,44 +3478,47 @@ class GameCommunityCog(commands.Cog):
                     "نتمنى لك وقتًا ممتعًا!"
                 )
 
-            image_caption = (
-                f"العضو رقم {member_number} • إجمالي الأعضاء {member_total}"
-            )[:110]
             if questions_enabled:
-                welcome_text += "\n\n📝 أكمل أسئلة الانضمام التي تظهر لك من Discord قبل دخول قنوات المجتمع."
-            card=discord.Embed(
+                welcome_text += (
+                    "\n\n📝 أكمل أسئلة الانضمام التي تظهر لك من Discord "
+                    "قبل دخول قنوات المجتمع."
+                )
+
+            card = discord.Embed(
                 title=welcome_title,
                 description=welcome_text,
-                colour=discord.Colour(0x7652D6)
+                colour=discord.Colour(0x7652D6),
             )
-            card.set_author(
-                name=f"{server_display_name} • أهلاً بك يا {member.display_name}",
-                icon_url=member.display_avatar.url,
+            card.set_author(name=f"مرحبًا بك في {server_display_name}")
+            card.add_field(
+                name="ترتيبك في السيرفر",
+                value=f"**#{member_number}**",
+                inline=True,
             )
-            card.set_footer(
-                text=f"{server_display_name} • العضو رقم {member_number}"
+            card.add_field(
+                name="عدد الأعضاء",
+                value=f"**{member_total}**",
+                inline=True,
             )
-            card.set_image(url="attachment://rex-welcome.gif")
+            card.set_footer(text=server_display_name)
+
             try:
-                welcome_file=discord.File(
-                    io.BytesIO(make_welcome_art(
-                        member, avatar, background, image_caption, server_display_name
-                    )),
-                    filename="rex-welcome.gif"
-                )
                 await welcome.send(
                     content=member.mention,
                     embed=card,
-                    file=welcome_file,
                     view=None,
-                    allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
+                    allowed_mentions=discord.AllowedMentions(
+                        users=True, roles=False, everyone=False
+                    ),
                 )
                 self.bot.logger.info(
-                    "REX animated welcome sent for member %s in guild %s (member %s/%s)",
+                    "REX text welcome sent for member %s in guild %s (member %s/%s)",
                     member.id, member.guild.id, member_number, member_total
                 )
-            except (discord.HTTPException,ValueError):
-                self.bot.logger.exception("Could not send REX welcome card for member %s",member.id)
+            except discord.HTTPException:
+                self.bot.logger.exception(
+                    "Could not send REX text welcome for member %s", member.id
+                )
         if config:
             await self._log(member.guild,f"📥 انضم {member.mention} إلى REX.")
 
