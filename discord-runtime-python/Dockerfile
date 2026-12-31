@@ -29,7 +29,6 @@ COPY aqaar/cogs/onboarding_native.py /app/aqaar/cogs/onboarding.py
 COPY aqaar/cogs/game_community.py /app/aqaar/cogs/game_community.py
 COPY aqaar/cogs/rex-server-icon.jpg.b64 /app/aqaar/cogs/rex-server-icon.jpg.b64
 COPY aqaar/cogs/rex-bot-avatar.jpg.b64 /app/aqaar/cogs/rex-bot-avatar.jpg.b64
-COPY aqaar/cogs/rex-minecraft-welcome.jpg /app/aqaar/cogs/rex-minecraft-welcome.jpg
 COPY patches/admin_mention_reply.py /tmp/admin_mention_reply.py
 COPY patches/ai_room_chat.py /tmp/ai_room_chat.py
 COPY patches/register_onboarding.py /tmp/register_onboarding.py
