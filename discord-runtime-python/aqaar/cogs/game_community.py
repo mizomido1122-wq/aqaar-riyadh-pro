@@ -1916,6 +1916,50 @@ class RexAdminPanelView(discord.ui.View):
 
 
 
+    @discord.ui.button(
+        label="اختبار الصوت",
+        style=discord.ButtonStyle.secondary,
+        emoji="🔊",
+        custom_id="rex:admin:test_voice",
+        row=5,
+    )
+    async def test_voice(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._authorized(interaction):
+            await interaction.response.send_message(
+                "اختبار الصوت مخصص لمالك السيرفر والإدارة فقط.",
+                ephemeral=True,
+            )
+            return
+        cog = self.bot.get_cog("GameCommunityCog")
+        if cog is None or interaction.guild is None:
+            await interaction.response.send_message(
+                "وحدة الصوت غير جاهزة.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            channel_name = await cog.play_rex_voice_test(interaction.guild)
+            await interaction.followup.send(
+                f"🔊 أرسلت نغمة اختبار لمدة 3 ثوانٍ إلى **{discord.utils.escape_markdown(channel_name)}**. "
+                "ادخل القناة نفسها لسماعها.",
+                ephemeral=True,
+            )
+        except (ValueError, RuntimeError, discord.HTTPException) as exc:
+            await interaction.followup.send(
+                f"تعذر اختبار الصوت: {str(exc)[:250]}",
+                ephemeral=True,
+            )
+        except Exception as exc:
+            self.bot.logger.exception(
+                "REX voice test command failed in guild %s", interaction.guild.id
+            )
+            await interaction.followup.send(
+                f"فشل اختبار الصوت: {str(exc)[:180]}",
+                ephemeral=True,
+            )
+
+
 
     @discord.ui.button(
         label="وقت نشر الأذكار",
@@ -3004,7 +3048,7 @@ class GameCommunityCog(commands.Cog):
         is_youtube = host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be"
         options = {
             # Audio-only extraction: never download or send the video track.
-            "format": "bestaudio/best",
+            "format": "bestaudio[acodec!=none]/best[acodec!=none]",
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
@@ -3142,25 +3186,83 @@ class GameCommunityCog(commands.Cog):
             for key, value in stream_headers.items()
             if key and value and not any(char in str(key) + str(value) for char in "\r\n")
         )
-        ffmpeg_before_options = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+        ffmpeg_before_options = (
+            "-nostdin -reconnect 1 -reconnect_streamed 1 "
+            "-reconnect_at_eof 1 -reconnect_delay_max 5 -rw_timeout 15000000"
+        )
         if header_lines:
             ffmpeg_before_options += f" -headers {shlex.quote(header_lines)}"
 
-        audio_source = discord.FFmpegPCMAudio(
+        stream_host = urlsplit(stream_url).hostname or "unknown"
+        self.bot.logger.info(
+            "REX audio stream prepared guild=%s host=%s duration=%s headers=%s",
+            guild.id, stream_host, _duration, sorted(stream_headers.keys()),
+        )
+        audio_source = discord.FFmpegOpusAudio(
             stream_url,
+            bitrate=128,
+            codec="libopus",
             before_options=ffmpeg_before_options,
-            options="-vn -loglevel warning",
+            options="-vn -sn -dn -loglevel warning",
         )
 
         def after_play(error):
             if error:
-                self.bot.logger.warning(
-                    "REX voice playback ended with an error in guild %s: %s",
+                self.bot.logger.error(
+                    "REX Opus playback ended with an error in guild %s: %s",
                     guild.id, error,
+                )
+            else:
+                self.bot.logger.info(
+                    "REX Opus playback finished normally in guild %s",
+                    guild.id,
                 )
 
         voice_client.play(audio_source, after=after_play)
+        self.bot.logger.info(
+            "REX Opus playback started guild=%s channel=%s connected=%s",
+            guild.id, voice_channel.id, voice_client.is_connected(),
+        )
         return title
+
+    async def play_rex_voice_test(self, guild: discord.Guild) -> str:
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {}) or {}
+        channel_id = int(config.get("rex_voice_channel_id", 0) or 0) if isinstance(config, dict) else 0
+        voice_channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(voice_channel, discord.VoiceChannel):
+            raise ValueError("حدد القناة الصوتية أولًا من زر تحديد روم صوتي في لوحة الإدارة.")
+
+        voice_client = await self.connect_rex_voice(guild, voice_channel)
+        if voice_client.is_playing() or voice_client.is_paused():
+            voice_client.stop()
+
+        # Local tone: proves Discord voice output independently of YouTube and cookies.
+        source = discord.FFmpegOpusAudio(
+            "sine=frequency=880:duration=3",
+            codec="libopus",
+            bitrate=96,
+            before_options="-f lavfi -nostdin",
+            options="-vn -loglevel warning",
+        )
+
+        def after_test(error):
+            if error:
+                self.bot.logger.error(
+                    "REX voice test tone failed in guild %s: %s",
+                    guild.id, error,
+                )
+            else:
+                self.bot.logger.info(
+                    "REX voice test tone completed in guild %s",
+                    guild.id,
+                )
+
+        voice_client.play(source, after=after_test)
+        self.bot.logger.info(
+            "REX voice test tone started guild=%s channel=%s",
+            guild.id, voice_channel.id,
+        )
+        return voice_channel.name
 
     async def stop_rex_voice(self, guild: discord.Guild) -> bool:
         voice_client = guild.voice_client
