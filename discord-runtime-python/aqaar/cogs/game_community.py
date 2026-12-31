@@ -2371,7 +2371,7 @@ class GameCommunityCog(commands.Cog):
         ) as response:
             response.raise_for_status()
             raw = await response.text()
-        return json.loads(raw.lstrip("\\ufeff"))
+        return json.loads(raw.lstrip("\ufeff"))
 
     @staticmethod
     def _adhkar_group_for_title(title: str) -> str:
