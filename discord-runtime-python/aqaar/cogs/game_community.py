@@ -530,6 +530,52 @@ def make_rex_gif(size=(900, 390), player_name: str | None = None,
     return payload
 
 
+
+def make_minecraft_welcome_background(size=(900,390)) -> bytes:
+    """Draw a Minecraft-inspired REX welcome scene when no custom background is uploaded."""
+    w,h=size
+    image=Image.new("RGB",size,(27,28,83))
+    d=ImageDraw.Draw(image,"RGBA")
+    for y in range(h):
+        t=y/max(1,h-1)
+        d.line((0,y,w,y),fill=(int(34-8*t),int(40-12*t),int(105-35*t),255))
+    d.rectangle((w*.70,h*.08,w*.78,h*.27),fill=(220,218,255,255))
+    for x,y in ((55,65),(230,35),(650,58),(790,110)):
+        d.rectangle((x,y,x+54,y+15),fill=(126,106,194,190))
+        d.rectangle((x+18,y-12,x+70,y+15),fill=(145,119,205,180))
+    d.rectangle((w*.20,h*.36,w*.80,h*.88),fill=(44,43,75,255),outline=(104,91,150,255),width=4)
+    d.rectangle((w*.34,h*.24,w*.66,h*.88),fill=(53,49,88,255),outline=(127,105,175,255),width=4)
+    for x in (w*.25,w*.39,w*.58,w*.73):
+        d.rectangle((x,h*.29,x+36,h*.52),fill=(57,52,91,255),outline=(139,112,182,255),width=3)
+        d.polygon([(x-5,h*.29),(x+18,h*.20),(x+41,h*.29)],fill=(35,33,66,255))
+    for x in (w*.29,w*.42,w*.56,w*.69):
+        d.rectangle((x,h*.46,x+10,h*.51),fill=(255,177,75,255))
+    d.rectangle((w*.455,h*.57,w*.545,h*.80),fill=(112,40,224,255),outline=(205,143,255,255),width=5)
+    for i in range(5):
+        d.rectangle((w*(.40-i*.025),h*(.80+i*.018),w*(.60+i*.025),h*(.82+i*.018)),fill=(91,83,119,255))
+    for x in (w*.20,w*.80):
+        for j in range(6):
+            yy=j*13
+            d.rectangle((x-3,yy,x+3,yy+9),outline=(185,190,214,255),width=3)
+    d.line((w*.20,h*.22,w*.20,h*.34),fill=(155,165,195,255),width=5)
+    d.polygon([(w*.20,h*.27),(w*.16,h*.36),(w*.19,h*.42),(w*.22,h*.36)],fill=(40,221,235,255),outline=(8,40,60,255))
+    d.line((w*.17,h*.35,w*.23,h*.35),fill=(28,24,35,255),width=7)
+    d.line((w*.80,h*.22,w*.80,h*.34),fill=(155,165,195,255),width=5)
+    d.line((w*.76,h*.32,w*.84,h*.32),fill=(40,221,235,255),width=9)
+    d.line((w*.80,h*.32,w*.80,h*.45),fill=(115,75,42,255),width=8)
+    d.rectangle((0,h*.86,w,h),fill=(34,72,49,255))
+    for x in (w*.13,w*.29,w*.45,w*.61,w*.77):
+        d.rectangle((x,h*.69,x+25,h*.75),fill=(197,147,105,255),outline=(35,30,35,255),width=2)
+        d.rectangle((x-3,h*.75,x+28,h*.84),fill=(45,102,180,255),outline=(25,28,48,255),width=2)
+        d.rectangle((x-2,h*.84,x+8,h*.91),fill=(35,34,48,255))
+        d.rectangle((x+15,h*.84,x+26,h*.91),fill=(35,34,48,255))
+        d.rectangle((x+5,h*.71,x+9,h*.72),fill=(25,25,35,255))
+        d.rectangle((x+17,h*.71,x+21,h*.72),fill=(25,25,35,255))
+    out=io.BytesIO()
+    image.save(out,format="PNG",optimize=True)
+    return out.getvalue()
+
+
 def make_welcome_art(
     member: discord.Member,
     avatar: bytes | None,
