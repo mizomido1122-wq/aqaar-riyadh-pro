@@ -2669,6 +2669,19 @@ class GameCommunityCog(commands.Cog):
                 reason="إنشاء قناة الأذكار داخل البداية والتعريف",
             )
 
+        old_message_ids = config.get("adhkar_message_ids", [])
+        if isinstance(old_message_ids, list):
+            for old_message_id in old_message_ids:
+                try:
+                    old_message = await channel.fetch_message(int(old_message_id))
+                    if self.bot.user and old_message.author.id == self.bot.user.id:
+                        await old_message.delete(
+                            reason="Replace old static adhkar board with scheduled photo cards"
+                        )
+                except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+        config["adhkar_message_ids"] = []
+
         config["adhkar_channel_id"] = channel.id
         config["adhkar_catalog_entries"] = valid_entries
         config.setdefault("adhkar_cursor", 0)
