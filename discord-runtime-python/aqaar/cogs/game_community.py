@@ -2995,20 +2995,86 @@ class GameCommunityCog(commands.Cog):
 
     @staticmethod
     def _extract_rex_stream(url: str) -> tuple[str, str, int | None]:
+        import os
+        import tempfile
         import yt_dlp
 
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        is_youtube = host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be"
         options = {
             "format": "bestaudio/best",
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
-            "socket_timeout": 20,
+            "socket_timeout": 25,
             "retries": 2,
             "fragment_retries": 2,
+            "extractor_retries": 1,
             "ignoreerrors": False,
         }
-        with yt_dlp.YoutubeDL(options) as downloader:
-            info = downloader.extract_info(url, download=False)
+
+        # Never put YouTube cookies in source code or logs. Railway can provide
+        # them as a sealed environment variable, or as a mounted file.
+        temporary_cookie_path = None
+        if is_youtube:
+            cookie_text = os.environ.get("YOUTUBE_COOKIES", "").strip()
+            cookie_file = os.environ.get("YOUTUBE_COOKIES_FILE", "").strip()
+            if cookie_text:
+                temp = tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    prefix="rex-youtube-",
+                    suffix=".cookies.txt",
+                    delete=False,
+                )
+                temporary_cookie_path = temp.name
+                try:
+                    os.chmod(temporary_cookie_path, 0o600)
+                    temp.write(cookie_text)
+                finally:
+                    temp.close()
+                options["cookiefile"] = temporary_cookie_path
+            elif cookie_file:
+                if not Path(cookie_file).is_file():
+                    raise RuntimeError(
+                        "ملف كوكيز YouTube المحدد غير موجود على الخادم. "
+                        "تحقق من قيمة YOUTUBE_COOKIES_FILE."
+                    )
+                options["cookiefile"] = cookie_file
+
+        try:
+            with yt_dlp.YoutubeDL(options) as downloader:
+                info = downloader.extract_info(url, download=False)
+        except yt_dlp.utils.DownloadError as exc:
+            detail = str(exc)
+            normalized = detail.lower()
+            if is_youtube and (
+                "sign in to confirm" in normalized
+                or "login_required" in normalized
+                or "confirm you're not a bot" in normalized
+            ):
+                if not options.get("cookiefile"):
+                    raise RuntimeError(
+                        "يوتيوب رفض تشغيل الرابط من خادم الاستضافة وطلب التحقق من الحساب. "
+                        "هذا الحظر من YouTube وليس من Discord. يمكن تجربة رابط من SoundCloud، "
+                        "أو إعداد متغير YOUTUBE_COOKIES في Railway باستخدام ملف جلسة مؤقت "
+                        "من حساب مخصص. لا ترسل ملف الكوكيز في الدردشة."
+                    ) from exc
+                raise RuntimeError(
+                    "يوتيوب رفض جلسة التحقق المحفوظة أو انتهت صلاحيتها. "
+                    "حدّث ملف YOUTUBE_COOKIES في Railway ثم أعد المحاولة."
+                ) from exc
+            raise RuntimeError(
+                f"تعذر استخراج البث من الرابط: {detail[:180]}"
+            ) from exc
+        finally:
+            if temporary_cookie_path:
+                try:
+                    Path(temporary_cookie_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+
         if not isinstance(info, dict) or info.get("entries"):
             raise ValueError("هذا الرابط لا يشير إلى مقطع واحد قابل للتشغيل.")
         stream_url = info.get("url")
