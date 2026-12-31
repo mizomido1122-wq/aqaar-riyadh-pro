@@ -3237,10 +3237,10 @@ class GameCommunityCog(commands.Cog):
             voice_client.stop()
 
         # Local tone: proves Discord voice output independently of YouTube and cookies.
-        source = discord.FFmpegOpusAudio(
+        # Use PCM for the synthetic tone; discord.py encodes it with the
+        # installed Opus library. This avoids FFmpeg's Ogg/Opus muxer path.
+        source = discord.FFmpegPCMAudio(
             "sine=frequency=880:duration=3",
-            codec="libopus",
-            bitrate=96,
             before_options="-f lavfi -nostdin",
             options="-vn -loglevel warning",
         )
