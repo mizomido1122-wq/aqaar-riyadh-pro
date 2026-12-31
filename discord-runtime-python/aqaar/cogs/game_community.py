@@ -3017,7 +3017,7 @@ class GameCommunityCog(commands.Cog):
                 "youtube": {
                     # mweb is the recommended client when using a PO-token provider.
                     # web_safari is a fallback for videos that expose HLS audio.
-                    "player_client": ["mweb", "web_safari"],
+                    "player_client": ["mweb", "tv", "web_safari"],
                 },
                 "youtubepot-bgutilscript": {
                     "server_home": ["/opt/bgutil-ytdlp-pot-provider/server"],
