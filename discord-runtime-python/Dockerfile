@@ -11,8 +11,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080 \
     DATABASE_PATH=/data/aqaar.sqlite3
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core ffmpeg libopus0 libffi-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core ffmpeg libopus0 libffi-dev curl git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://deno.land/install.sh | sh
+ENV PATH="/root/.deno/bin:${PATH}"
+RUN git clone --depth 1 --single-branch --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil-ytdlp-pot-provider \
+    && cd /opt/bgutil-ytdlp-pot-provider/server \
+    && deno install --allow-scripts=npm:canvas --frozen
 COPY --from=unpack /app/ /app/
 COPY legacy-idle-server.py /app/legacy-idle-server.py
 COPY aqaar/onboarding.py /app/aqaar/onboarding.py
@@ -33,6 +38,6 @@ COPY patches/server_builder_bundle.py /tmp/server_builder_bundle.py
 COPY patches/owner_only_server_build.py /tmp/owner_only_server_build.py
 COPY patches/register_ai_room.py /tmp/register_ai_room.py
 RUN python /tmp/admin_mention_reply.py && python /tmp/ai_room_chat.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/publish_ai_game_commands.py && python /tmp/register_game_community.py && python /tmp/ticket_views.py && python /tmp/server_builder_bundle.py && python /tmp/owner_only_server_build.py && python /tmp/register_ai_room.py
-RUN pip install --no-cache-dir -r requirements.txt "discord.py[voice]>=2.7.1" "PyNaCl>=1.5.0,<1.6" "davey>=0.2.3" "yt-dlp[default]>=2026.12.12" "arabic-reshaper>=3.0.0" "python-bidi>=0.6.6"
+RUN pip install --no-cache-dir --pre -r requirements.txt "discord.py[voice]>=2.7.1" "PyNaCl>=1.5.0,<1.6" "davey>=0.2.3" "yt-dlp[default]>=2026.12.12" "bgutil-ytdlp-pot-provider==2.0.2" "arabic-reshaper>=3.0.0" "python-bidi>=0.6.6"
 EXPOSE 8080
 CMD ["python", "main.py"]
