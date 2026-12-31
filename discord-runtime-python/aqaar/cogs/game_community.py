@@ -1473,9 +1473,9 @@ class RexVoiceChannelPickerView(discord.ui.View):
         self.add_item(RexVoiceChannelSelect(bot))
 
 
-class RexPlayUrlModal(discord.ui.Modal, title="تشغيل رابط صوت أو فيديو"):
+class RexPlayUrlModal(discord.ui.Modal, title="تشغيل رابط صوت"):
     media_url = discord.ui.TextInput(
-        label="رابط الفيديو أو الصوت",
+        label="رابط الصوت أو رابط الفيديو",
         placeholder="https://www.youtube.com/watch?v=...",
         required=True,
         max_length=500,
@@ -1872,7 +1872,7 @@ class RexAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="تشغيل رابط فيديو",
+        label="تشغيل رابط صوت",
         style=discord.ButtonStyle.primary,
         emoji="▶️",
         custom_id="rex:admin:play_media",
@@ -1921,7 +1921,7 @@ class RexAdminPanelView(discord.ui.View):
         style=discord.ButtonStyle.secondary,
         emoji="🔊",
         custom_id="rex:admin:test_voice",
-        row=5,
+        row=3,
     )
     async def test_voice(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await self._authorized(interaction):
