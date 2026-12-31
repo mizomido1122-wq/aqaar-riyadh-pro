@@ -650,6 +650,125 @@ def make_adhkar_banner(seed: int = 0) -> bytes:
     return output.getvalue()
 
 
+def make_adhkar_quote_card(
+    quote: str,
+    chapter_title: str,
+    background: bytes | None = None,
+    background_credit: str = "Wikimedia Commons • CC0",
+) -> bytes:
+    """Render a readable Arabic dhikr quote over a real photo background."""
+    size = (1200, 675)
+    image = None
+    if background:
+        try:
+            with Image.open(io.BytesIO(background)) as source:
+                image = ImageOps.fit(
+                    source.convert("RGB"),
+                    size,
+                    method=Image.Resampling.LANCZOS,
+                )
+        except Exception:
+            image = None
+    if image is None:
+        fallback = make_adhkar_banner(abs(hash(chapter_title)) % 1000)
+        with Image.open(io.BytesIO(fallback)) as source:
+            image = ImageOps.fit(source.convert("RGB"), size)
+
+    image = Image.alpha_composite(
+        image.convert("RGBA"),
+        Image.new("RGBA", size, (0, 0, 0, 92)),
+    )
+    draw = ImageDraw.Draw(image, "RGBA")
+    draw.rounded_rectangle(
+        (72, 86, size[0] - 72, size[1] - 102),
+        radius=34,
+        fill=(5, 18, 22, 188),
+        outline=(230, 196, 132, 235),
+        width=4,
+    )
+    draw.rounded_rectangle(
+        (92, 106, size[0] - 92, size[1] - 122),
+        radius=26,
+        outline=(255, 255, 255, 90),
+        width=2,
+    )
+
+    try:
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        shape = lambda value: get_display(arabic_reshaper.reshape(value))
+    except Exception:
+        shape = lambda value: value
+
+    raw_words = str(quote or "").strip().split() or ["اذكروا الله"]
+    best_font = _font(38)
+    best_lines = [shape(" ".join(raw_words))]
+    for font_size in (46, 42, 38, 34, 30, 26, 22):
+        font = _font(font_size)
+        lines = []
+        current = ""
+        for word in raw_words:
+            candidate = f"{current} {word}".strip()
+            visual_candidate = shape(candidate)
+            width = draw.textbbox((0, 0), visual_candidate, font=font)[2]
+            if current and width > 930:
+                lines.append(shape(current))
+                current = word
+            else:
+                current = candidate
+        if current:
+            lines.append(shape(current))
+        line_height = font_size * 1.65
+        if len(lines) * line_height <= 300 and max(
+            (draw.textbbox((0, 0), line, font=font)[2] for line in lines),
+            default=0,
+        ) <= 930:
+            best_font, best_lines = font, lines
+            break
+
+    rendered = "\n".join(best_lines)
+    text_box = draw.multiline_textbbox(
+        (0, 0), rendered, font=best_font, spacing=18, align="center"
+    )
+    text_width = text_box[2] - text_box[0]
+    text_height = text_box[3] - text_box[1]
+    text_x = (size[0] - text_width) / 2 - text_box[0]
+    text_y = 350 - text_height / 2 - text_box[1]
+    draw.multiline_text(
+        (text_x, text_y),
+        rendered,
+        font=best_font,
+        fill=(255, 250, 235, 255),
+        spacing=18,
+        align="center",
+        stroke_width=1,
+        stroke_fill=(0, 0, 0, 120),
+    )
+
+    header_font = _font(26)
+    footer_font = _font(18, False)
+    header = shape("أذكار من حصن المسلم")
+    hb = draw.textbbox((0, 0), header, font=header_font)
+    draw.text(
+        ((size[0] - (hb[2] - hb[0])) / 2, 125),
+        header,
+        font=header_font,
+        fill=(235, 207, 151, 255),
+    )
+    footer = shape(f"{chapter_title[:50]} • {background_credit}")
+    fb = draw.textbbox((0, 0), footer, font=footer_font)
+    draw.text(
+        ((size[0] - (fb[2] - fb[0])) / 2, 590),
+        footer,
+        font=footer_font,
+        fill=(255, 255, 255, 225),
+    )
+
+    output = io.BytesIO()
+    image.convert("RGB").save(output, format="JPEG", quality=90, optimize=True)
+    return output.getvalue()
+
+
 TICKET_REASONS = [
     discord.SelectOption(label="بلاغ على لاعب", value="player_report", emoji="🚨", description="غش أو تخريب أو إساءة"),
     discord.SelectOption(label="مشكلة تقنية", value="technical", emoji="🧰", description="مشكلة دخول أو خلل"),
@@ -2347,6 +2466,7 @@ class GameCommunityCog(commands.Cog):
         self._pending_ticket_replies: dict[int, asyncio.Task] = {}
         self._icon_restore_checked: set[int] = set()
         self._minecraft_post_cooldowns: dict[int, float] = {}
+        self._adhkar_tasks: dict[int, asyncio.Task] = {}
 
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
@@ -2362,6 +2482,12 @@ class GameCommunityCog(commands.Cog):
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._pending_ticket_replies.clear()
+        adhkar_tasks = tuple(self._adhkar_tasks.values())
+        for task in adhkar_tasks:
+            task.cancel()
+        if adhkar_tasks:
+            await asyncio.gather(*adhkar_tasks, return_exceptions=True)
+        self._adhkar_tasks.clear()
 
 
     async def _fetch_adhkar_json(self, session: aiohttp.ClientSession, url: str):
@@ -2390,7 +2516,7 @@ class GameCommunityCog(commands.Cog):
         return "أدعية وأذكار متنوعة"
 
     async def setup_adhkar_channel(self, guild: discord.Guild) -> str:
-        """Create or reuse a read-only adhkar room and fill it from the public Hisn Al-Muslim index."""
+        """Create the adhkar room inside the existing Start Here category."""
         bot_member = guild.me
         if bot_member is None or not bot_member.guild_permissions.manage_channels:
             raise PermissionError("البوت يحتاج صلاحية Manage Channels لإنشاء قناة الأذكار.")
@@ -2400,50 +2526,38 @@ class GameCommunityCog(commands.Cog):
             catalog = await self._fetch_adhkar_json(
                 session, "https://www.hisnmuslim.com/api/ar/husn_ar.json"
             )
+        entries = catalog.get("العربية", []) if isinstance(catalog, dict) else []
+        valid_entries = []
+        for item in entries if isinstance(entries, list) else []:
+            try:
+                chapter_id = int(item.get("ID", 0))
+            except (TypeError, ValueError):
+                continue
+            title = str(item.get("TITLE", "")).strip()
+            if chapter_id > 0 and title:
+                valid_entries.append({"id": chapter_id, "title": title})
+        if not valid_entries:
+            raise RuntimeError("لم أستطع قراءة فهرس حصن المسلم. لم أنشئ قناة فارغة.")
 
-            entries = catalog.get("العربية", []) if isinstance(catalog, dict) else []
-            if not isinstance(entries, list) or not entries:
-                raise RuntimeError("لم أستطع قراءة فهرس حصن المسلم. لم أنشئ قناة فارغة.")
-
-            featured_ids = {1, 25, 27, 28}
-            featured_payloads = []
-            for entry in entries:
-                try:
-                    chapter_id = int(entry.get("ID", 0))
-                except (TypeError, ValueError):
-                    continue
-                if chapter_id not in featured_ids:
-                    continue
-                try:
-                    data = await self._fetch_adhkar_json(
-                        session,
-                        f"https://www.hisnmuslim.com/api/ar/{chapter_id}.json",
-                    )
-                    if isinstance(data, dict) and data:
-                        chapter_title = next(iter(data.keys()))
-                        chapter_items = data.get(chapter_title, [])
-                        if isinstance(chapter_items, list) and chapter_items:
-                            featured_payloads.append((chapter_title, chapter_items))
-                except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, json.JSONDecodeError):
-                    self.bot.logger.warning(
-                        "Could not fetch featured Hisn Al-Muslim chapter %s",
-                        chapter_id,
-                    )
-
-        category = discord.utils.get(guild.categories, name="🕌・الأذكار")
-        if category is None:
-            category = discord.utils.get(guild.categories, name="الأذكار")
+        category = next(
+            (
+                item for item in guild.categories
+                if "البداية والتعريف" in item.name
+                or "START HERE" in item.name.upper()
+            ),
+            None,
+        )
         if category is None:
             category = await guild.create_category(
-                "🕌・الأذكار",
-                reason="إعداد قناة الأذكار من لوحة إدارة REX",
+                "🧭・البداية والتعريف",
+                reason="إنشاء قسم البداية والتعريف لقناة الأذكار",
             )
 
         config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
         if not isinstance(config, dict):
             config = {}
-        channel_id = int(config.get("adhkar_channel_id", 0) or 0)
-        channel = guild.get_channel(channel_id) if channel_id else None
+        saved_channel_id = int(config.get("adhkar_channel_id", 0) or 0)
+        channel = guild.get_channel(saved_channel_id) if saved_channel_id else None
         if not isinstance(channel, discord.TextChannel):
             channel = discord.utils.get(category.text_channels, name="الأذكار")
         if not isinstance(channel, discord.TextChannel):
@@ -2469,140 +2583,279 @@ class GameCommunityCog(commands.Cog):
             await channel.edit(
                 category=category,
                 overwrites=overwrites,
-                topic="أذكار وأدعية من حصن المسلم من أذكار الكتاب والسنة.",
-                reason="تحديث قناة أذكار REX",
+                topic="أذكار من حصن المسلم • ينشر REX ذكرًا جديدًا حسب الجدول الذي تحدده الإدارة.",
+                reason="وضع قناة الأذكار داخل البداية والتعريف",
             )
         else:
             channel = await guild.create_text_channel(
                 "الأذكار",
                 category=category,
                 overwrites=overwrites,
-                topic="أذكار وأدعية من حصن المسلم من أذكار الكتاب والسنة.",
-                reason="إنشاء قناة أذكار REX",
+                topic="أذكار من حصن المسلم • ينشر REX ذكرًا جديدًا حسب الجدول الذي تحدده الإدارة.",
+                reason="إنشاء قناة الأذكار داخل البداية والتعريف",
             )
-
-        # Prepare short complete daily chapters first, then publish the full 133-topic index.
-        posts: list[tuple[str, str]] = []
-        for chapter_title, chapter_items in featured_payloads:
-            lines = []
-            for item in chapter_items:
-                text_value = str(item.get("ARABIC_TEXT", "")).strip()
-                if not text_value:
-                    continue
-                try:
-                    repeat = int(item.get("REPEAT", 1) or 1)
-                except (TypeError, ValueError):
-                    repeat = 1
-                lines.append(
-                    text_value + (f"\n**التكرار: {repeat} مرات**" if repeat > 1 else "")
-                )
-
-            current = ""
-            part = 1
-            for line in lines:
-                candidate = f"{current}\n\n{line}".strip()
-                if current and len(candidate) > 3500:
-                    posts.append((f"{chapter_title} • {part}", current))
-                    current = line
-                    part += 1
-                else:
-                    current = candidate
-            if current:
-                posts.append((f"{chapter_title} • {part}", current))
-
-        grouped: dict[str, list[str]] = {}
-        for index, entry in enumerate(entries):
-            title = str(entry.get("TITLE", "ذكر") or "ذكر").strip()
-            page_url = f"https://www.hisnmuslim.com/i/ar/{index}"
-            group_name = self._adhkar_group_for_title(title)
-            grouped.setdefault(group_name, []).append(f"• [{title}]({page_url})")
-
-        for group_name, links in grouped.items():
-            current = ""
-            part = 1
-            for link in links:
-                candidate = f"{current}\n{link}".strip()
-                if current and len(candidate) > 3500:
-                    posts.append((f"فهرس {group_name} • {part}", current))
-                    current = link
-                    part += 1
-                else:
-                    current = candidate
-            if current:
-                posts.append((f"فهرس {group_name} • {part}", current))
-
-        if not posts:
-            raise RuntimeError("لم أستطع تجهيز محتوى الأذكار.")
-
-        old_ids = config.get("adhkar_message_ids", [])
-        if not isinstance(old_ids, list):
-            old_ids = []
-        message_ids: list[int] = []
-        for index, (title, description) in enumerate(posts):
-            embed = discord.Embed(
-                title=f"🕌 {title[:240]}",
-                description=description[:4000],
-                colour=discord.Colour(0x176B5B),
-            )
-            embed.add_field(
-                name="المصدر",
-                value="[حصن المسلم من أذكار الكتاب والسنة](https://www.hisnmuslim.com/)",
-                inline=False,
-            )
-            embed.set_footer(
-                text="إعداد REX • النصوص من حصن المسلم، والفهرس يضم أبواب الأذكار والأدعية"
-            )
-            filename = f"adhkar-{index + 1:02d}.png"
-            banner = discord.File(
-                io.BytesIO(make_adhkar_banner(index)),
-                filename=filename,
-            )
-            embed.set_image(url=f"attachment://{filename}")
-
-            message = None
-            if index < len(old_ids):
-                try:
-                    old_message = await channel.fetch_message(int(old_ids[index]))
-                    if old_message.author.id == self.bot.user.id:
-                        message = old_message
-                except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
-                    message = None
-
-            if message is not None:
-                await message.edit(
-                    content=None,
-                    embed=embed,
-                    attachments=[banner],
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-                message_ids.append(message.id)
-            else:
-                sent = await channel.send(
-                    embed=embed,
-                    file=banner,
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-                message_ids.append(sent.id)
-                await asyncio.sleep(0.65)
-
-        # Remove only older REX messages recorded by this feature; never touch member posts.
-        for old_id in old_ids[len(posts):]:
-            try:
-                old_message = await channel.fetch_message(int(old_id))
-                if old_message.author.id == self.bot.user.id:
-                    await old_message.delete()
-            except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
-                pass
 
         config["adhkar_channel_id"] = channel.id
-        config["adhkar_message_ids"] = message_ids
+        config["adhkar_catalog_entries"] = valid_entries
+        config.setdefault("adhkar_cursor", 0)
         config["adhkar_source"] = "hisnmuslim"
         await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
-        return (
-            f"✅ تم تجهيز {channel.mention} ونشر **{len(entries)} بابًا** من الأذكار والأدعية، "
-            f"مع نصوص الأذكار اليومية المتاحة وصور زخرفية أسفل المنشورات. "
-            "القناة للقراءة فقط حتى تبقى مرتبة."
+
+        intro_id = int(config.get("adhkar_intro_message_id", 0) or 0)
+        intro = None
+        if intro_id:
+            try:
+                intro = await channel.fetch_message(intro_id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                intro = None
+        intro_embed = discord.Embed(
+            title="🕌 الأذكار اليومية",
+            description=(
+                "هنا ينشر عقار الرياض ذكرًا جديدًا بصورة تحمل نص الذكر.\n"
+                "حدد من لوحة الإدارة **وقت نشر الأذكار** لتحديد الفاصل بين المنشورات.\n"
+                "الحد الأدنى دقيقة واحدة، ويمكنك إيقاف النشر بوضع الفاصل 0."
+            ),
+            colour=discord.Colour(0x176B5B),
         )
+        intro_embed.add_field(
+            name="المصدر",
+            value="[حصن المسلم من أذكار الكتاب والسنة](https://www.hisnmuslim.com/)",
+            inline=False,
+        )
+        intro_embed.set_footer(text="القناة للقراءة • الإعداد من لوحة إدارة REX")
+        if intro is not None and intro.author.id == self.bot.user.id:
+            await intro.edit(embed=intro_embed)
+        else:
+            intro = await channel.send(
+                embed=intro_embed,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        config["adhkar_intro_message_id"] = intro.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        return (
+            f"✅ تم تجهيز {channel.mention} داخل قسم **{category.name}**. "
+            f"الفهرس يحتوي على **{len(valid_entries)} بابًا** من حصن المسلم. "
+            "حدد الفاصل الزمني من زر «وقت نشر الأذكار» لتبدأ المنشورات المصوّرة."
+        )
+
+    async def set_adhkar_schedule(self, guild: discord.Guild, minutes: int) -> str:
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict):
+            config = {}
+        channel_id = int(config.get("adhkar_channel_id", 0) or 0)
+        channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(channel, discord.TextChannel):
+            raise RuntimeError("أنشئ قناة الأذكار أولًا من زر «إنشاء قناة الأذكار».")
+
+        if minutes == 0:
+            config["adhkar_schedule_enabled"] = False
+            await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+            task = self._adhkar_tasks.pop(guild.id, None)
+            if task and not task.done():
+                task.cancel()
+            return "⏸️ تم إيقاف النشر المجدول. القناة والمنشورات السابقة لم تتغير."
+
+        if minutes < 1 or minutes > 10080:
+            raise ValueError("اختر عددًا من 1 إلى 10080 دقيقة، أو 0 لإيقاف النشر.")
+        config["adhkar_interval_seconds"] = minutes * 60
+        config["adhkar_schedule_enabled"] = True
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        await self._start_adhkar_scheduler(guild)
+        if minutes < 60:
+            interval_label = f"{minutes} دقيقة"
+        elif minutes % 60 == 0:
+            interval_label = f"{minutes // 60} ساعة"
+        else:
+            interval_label = f"{minutes} دقيقة"
+        return (
+            f"✅ تم تشغيل النشر في {channel.mention} كل **{interval_label}**. "
+            "سيبدأ أول منشور بعد انتهاء الفاصل المحدد."
+        )
+
+    async def _start_adhkar_scheduler(self, guild: discord.Guild) -> None:
+        old_task = self._adhkar_tasks.get(guild.id)
+        if old_task and not old_task.done():
+            old_task.cancel()
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict) or not config.get("adhkar_schedule_enabled"):
+            self._adhkar_tasks.pop(guild.id, None)
+            return
+        channel_id = int(config.get("adhkar_channel_id", 0) or 0)
+        if not isinstance(guild.get_channel(channel_id), discord.TextChannel):
+            self._adhkar_tasks.pop(guild.id, None)
+            return
+        self._adhkar_tasks[guild.id] = asyncio.create_task(
+            self._adhkar_scheduler_loop(guild.id),
+            name=f"rex-adhkar-{guild.id}",
+        )
+
+    async def _load_adhkar_photo(self, photo_index: int) -> tuple[bytes | None, str]:
+        photos = [
+            (
+                "https://commons.wikimedia.org/wiki/Special:FilePath/Holy%20Kaaba.jpg?width=1600",
+                "الكعبة المشرفة • Wikimedia Commons CC0",
+            ),
+            (
+                "https://commons.wikimedia.org/wiki/Special:FilePath/Sultanahmet_mosque.jpg?width=1600",
+                "مسجد السلطان أحمد • Wikimedia Commons CC0",
+            ),
+            (
+                "https://commons.wikimedia.org/wiki/Special:FilePath/Mosque%2C%20Paris.jpg?width=1600",
+                "صورة مسجد • Wikimedia Commons CC0",
+            ),
+        ]
+        url, credit = photos[photo_index % len(photos)]
+        cache = Path("/data/adhkar-backgrounds")
+        await asyncio.to_thread(cache.mkdir, parents=True, exist_ok=True)
+        target = cache / f"photo-{photo_index % len(photos)}.jpg"
+        if target.is_file():
+            try:
+                raw = await asyncio.to_thread(target.read_bytes)
+                with Image.open(io.BytesIO(raw)) as test:
+                    test.verify()
+                return raw, credit
+            except Exception:
+                try:
+                    await asyncio.to_thread(target.unlink)
+                except OSError:
+                    pass
+
+        timeout = aiohttp.ClientTimeout(total=22, connect=10)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(
+                    url,
+                    headers={"User-Agent": "AqaarRiyadhBot/1.0 (adhkar photo cards)"},
+                    allow_redirects=True,
+                ) as response:
+                    response.raise_for_status()
+                    raw = await response.read()
+            if not raw or len(raw) > 8 * 1024 * 1024:
+                raise ValueError("حجم صورة الخلفية غير صالح.")
+            with Image.open(io.BytesIO(raw)) as test:
+                if test.format not in {"JPEG", "PNG", "WEBP"}:
+                    raise ValueError("صيغة صورة الخلفية غير مدعومة.")
+                test.verify()
+            await asyncio.to_thread(target.write_bytes, raw)
+            return raw, credit
+        except Exception:
+            self.bot.logger.warning(
+                "Could not download Wikimedia photo %s; using local design",
+                photo_index % len(photos),
+                exc_info=True,
+            )
+            return None, "تصميم REX"
+
+    async def _fetch_next_adhkar(self, guild_id: int) -> tuple[str, str, int]:
+        config = await self.bot.db.get_setting(guild_id, "rex_setup_config", {})
+        entries = config.get("adhkar_catalog_entries", []) if isinstance(config, dict) else []
+        if not entries:
+            raise RuntimeError("فهرس الأذكار غير محفوظ. أعد إنشاء قناة الأذكار.")
+        cursor = max(0, int(config.get("adhkar_cursor", 0) or 0))
+        timeout = aiohttp.ClientTimeout(total=25, connect=10)
+        last_error = None
+        for offset in range(min(4, len(entries))):
+            entry_index = (cursor + offset) % len(entries)
+            entry = entries[entry_index]
+            chapter_id = int(entry.get("id", 0) or 0)
+            try:
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    data = await self._fetch_adhkar_json(
+                        session,
+                        f"https://www.hisnmuslim.com/api/ar/{chapter_id}.json",
+                    )
+                if not isinstance(data, dict) or not data:
+                    continue
+                chapter_title = next(iter(data.keys()))
+                items = data.get(chapter_title, [])
+                if not isinstance(items, list) or not items:
+                    continue
+                item_index = (cursor // max(1, len(entries))) % len(items)
+                item = items[item_index]
+                quote = str(item.get("ARABIC_TEXT", "")).strip()
+                if not quote:
+                    continue
+                try:
+                    repeat = max(1, int(item.get("REPEAT", 1) or 1))
+                except (TypeError, ValueError):
+                    repeat = 1
+                config["adhkar_cursor"] = cursor + offset + 1
+                await self.bot.db.set_setting(guild_id, "rex_setup_config", config)
+                return quote, str(chapter_title), repeat
+            except Exception as exc:
+                last_error = exc
+                self.bot.logger.warning(
+                    "Could not load adhkar chapter %s",
+                    chapter_id,
+                    exc_info=True,
+                )
+        raise RuntimeError(f"تعذر تحميل الذكر التالي من حصن المسلم: {last_error or 'لا يوجد نص صالح'}")
+
+    async def _post_next_adhkar(self, guild: discord.Guild) -> None:
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        channel_id = int(config.get("adhkar_channel_id", 0) or 0) if isinstance(config, dict) else 0
+        channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(channel, discord.TextChannel):
+            raise RuntimeError("قناة الأذكار غير موجودة.")
+        quote, chapter_title, repeat = await self._fetch_next_adhkar(guild.id)
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        cursor = int(config.get("adhkar_cursor", 0) or 0) if isinstance(config, dict) else 0
+        photo, credit = await self._load_adhkar_photo(cursor)
+        image_bytes = await asyncio.to_thread(
+            make_adhkar_quote_card,
+            quote,
+            chapter_title,
+            photo,
+            credit,
+        )
+        filename = "aqar-adhkar.jpg"
+        embed = discord.Embed(
+            title=f"🕌 {chapter_title[:240]}",
+            description=(
+                f"**التكرار: {repeat} مرات**\n"
+                "[المصدر: حصن المسلم](https://www.hisnmuslim.com/)"
+            ) if repeat > 1 else "[المصدر: حصن المسلم](https://www.hisnmuslim.com/)",
+            colour=discord.Colour(0x176B5B),
+        )
+        embed.set_image(url=f"attachment://{filename}")
+        embed.set_footer(text="عقار الرياض • تذكير بالأذكار • صورة الذكر مرفقة")
+        await channel.send(
+            embed=embed,
+            file=discord.File(io.BytesIO(image_bytes), filename=filename),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    async def _adhkar_scheduler_loop(self, guild_id: int) -> None:
+        try:
+            while not self.bot.is_closed():
+                config = await self.bot.db.get_setting(guild_id, "rex_setup_config", {})
+                if not isinstance(config, dict) or not config.get("adhkar_schedule_enabled"):
+                    return
+                interval = max(60, min(604800, int(config.get("adhkar_interval_seconds", 3600) or 3600)))
+                await asyncio.sleep(interval)
+                config = await self.bot.db.get_setting(guild_id, "rex_setup_config", {})
+                if not isinstance(config, dict) or not config.get("adhkar_schedule_enabled"):
+                    return
+                guild = self.bot.get_guild(guild_id)
+                if guild is None:
+                    continue
+                try:
+                    await self._post_next_adhkar(guild)
+                    self.bot.logger.info(
+                        "REX scheduled adhkar published in guild %s",
+                        guild_id,
+                    )
+                except Exception:
+                    self.bot.logger.exception(
+                        "REX scheduled adhkar failed in guild %s",
+                        guild_id,
+                    )
+        except asyncio.CancelledError:
+            raise
+        finally:
+            current = self._adhkar_tasks.get(guild_id)
+            if current is asyncio.current_task():
+                self._adhkar_tasks.pop(guild_id, None)
 
     async def connect_rex_voice(
         self, guild: discord.Guild, channel: discord.VoiceChannel
@@ -2615,19 +2868,43 @@ class GameCommunityCog(commands.Cog):
             raise RuntimeError("البوت يحتاج View Channel وConnect وSpeak في القناة الصوتية.")
         try:
             import nacl  # noqa: F401
-            if not discord.opus.is_loaded():
-                discord.opus.load_default()
-        except (ImportError, OSError) as exc:
+        except ImportError as exc:
             raise RuntimeError(
-                "دعم الصوت أو مكتبة Opus غير جاهزين. تحقق من PyNaCl وlibopus."
+                "مكتبة PyNaCl غير مثبتة. لا يمكن للبوت دخول الصوت حتى يكتمل تثبيت دعم الصوت."
             ) from exc
+        try:
+            import davey  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError(
+                "مكتبة DAVE (davey) غير مثبتة. Discord يتطلبها للاتصال الصوتي الآمن."
+            ) from exc
+
+        if not discord.opus.is_loaded():
+            for opus_name in ("libopus.so.0", "libopus.so", "libopus-0.dll"):
+                try:
+                    discord.opus.load_opus(opus_name)
+                    break
+                except OSError:
+                    continue
+            if not discord.opus.is_loaded():
+                raise RuntimeError("لم أستطع تحميل مكتبة Opus. تأكد من تثبيت libopus0.")
 
         voice_client = guild.voice_client
         if voice_client and voice_client.is_connected():
             if voice_client.channel and voice_client.channel.id != channel.id:
-                await voice_client.move_to(channel)
+                await voice_client.move_to(channel, timeout=12)
             return voice_client
-        return await channel.connect(timeout=25, reconnect=True, self_deaf=True)
+        try:
+            return await channel.connect(
+                timeout=15,
+                reconnect=False,
+                self_deaf=False,
+                self_mute=False,
+            )
+        except asyncio.TimeoutError as exc:
+            raise RuntimeError(
+                "لم يكتمل اتصال Discord الصوتي خلال 15 ثانية. تأكد من صلاحيات Connect وSpeak وأن القناة ليست ممتلئة."
+            ) from exc
 
     @staticmethod
     def _extract_rex_stream(url: str) -> tuple[str, str, int | None]:
@@ -4046,6 +4323,13 @@ class GameCommunityCog(commands.Cog):
                     await self._ensure_admin_panel(guild, config)
                 except (discord.Forbidden, discord.HTTPException):
                     self.bot.logger.exception("Could not ensure the private REX admin panel in guild %s", guild.id)
+                try:
+                    await self._start_adhkar_scheduler(guild)
+                except Exception:
+                    self.bot.logger.exception(
+                        "Could not restore REX adhkar scheduler in guild %s",
+                        guild.id,
+                    )
                 self._restored.add(guild.id)
 
     @commands.Cog.listener()
