@@ -1058,7 +1058,7 @@ class RexWelcomeChannelSelect(discord.ui.ChannelSelect):
         self.bot = bot
         super().__init__(
             channel_types=[discord.ChannelType.text],
-            placeholder="اختر روم الترحيب الذي سيستقبل الأعضاء الجدد",
+            placeholder="اختر قناة الترحيب من القائمة",
             min_values=1,
             max_values=1,
             custom_id="rex:admin:welcome_channel_select",
@@ -1079,10 +1079,30 @@ class RexWelcomeChannelSelect(discord.ui.ChannelSelect):
                 ephemeral=True,
             )
             return
-        channel = self.values[0]
-        if not isinstance(channel, discord.TextChannel):
+
+        # Resolve the selected ID through the guild cache/API. ChannelSelect can
+        # return a partial channel object depending on the discord.py payload.
+        selected = self.values[0] if self.values else None
+        selected_id = getattr(selected, "id", None)
+        if selected_id is None:
             await interaction.response.send_message(
-                "اختر قناة نصية عادية.",
+                "لم يصلني اختيار القناة. افتح القائمة واختر قناة نصية يظهر بجانبها #.",
+                ephemeral=True,
+            )
+            return
+
+        channel = guild.get_channel(int(selected_id))
+        if channel is None:
+            try:
+                channel = await guild.fetch_channel(int(selected_id))
+            except discord.NotFound:
+                channel = None
+            except discord.HTTPException:
+                channel = None
+
+        if channel is None or getattr(channel, "type", None) != discord.ChannelType.text:
+            await interaction.response.send_message(
+                "القناة المختارة غير متاحة أو ليست قناة نصية عادية. افتح القائمة واختر قناة بجانبها #.",
                 ephemeral=True,
             )
             return
