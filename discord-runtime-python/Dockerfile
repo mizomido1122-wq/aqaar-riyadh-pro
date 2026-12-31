@@ -5,19 +5,22 @@ RUN cat /tmp/payload/part-*.b64 | base64 -d > /tmp/bot.tar.gz \
     && mkdir -p /app \
     && tar -xzf /tmp/bot.tar.gz -C /app
 
+FROM brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno AS potprovider
+
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8080 \
-    DATABASE_PATH=/data/aqaar.sqlite3
+    DATABASE_PATH=/data/aqaar.sqlite3 \
+    DENO_NO_PROMPT=1 \
+    DENO_NO_UPDATE_CHECK=1 \
+    DENO_DIR=/opt/bgutil-ytdlp-pot-provider/server/.cache/deno \
+    PATH="/usr/local/bin:${PATH}"
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core ffmpeg libopus0 libffi-dev curl git ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core ffmpeg libopus0 libffi-dev ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL https://deno.land/install.sh | sh
-ENV PATH="/root/.deno/bin:${PATH}"
-RUN git clone --depth 1 --single-branch --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil-ytdlp-pot-provider \
-    && cd /opt/bgutil-ytdlp-pot-provider/server \
-    && deno install --frozen
+COPY --from=potprovider /usr/bin/deno /usr/local/bin/deno
+COPY --from=potprovider /app /opt/bgutil-ytdlp-pot-provider/server
 COPY --from=unpack /app/ /app/
 COPY legacy-idle-server.py /app/legacy-idle-server.py
 COPY aqaar/onboarding.py /app/aqaar/onboarding.py
