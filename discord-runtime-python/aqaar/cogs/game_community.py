@@ -1476,7 +1476,7 @@ class RexVoiceChannelPickerView(discord.ui.View):
 class RexPlayUrlModal(discord.ui.Modal, title="تشغيل رابط صوت"):
     media_url = discord.ui.TextInput(
         label="رابط الصوت أو رابط الفيديو",
-        placeholder="https://www.youtube.com/watch?v=...",
+        placeholder="رابط TikTok أو SoundCloud أو YouTube أو ملف صوتي مباشر",
         required=True,
         max_length=500,
     )
@@ -3057,7 +3057,9 @@ class GameCommunityCog(commands.Cog):
             "fragment_retries": 3,
             "extractor_retries": 2,
             "ignoreerrors": False,
-            "extractor_args": {
+        }
+        if is_youtube:
+            options["extractor_args"] = {
                 "youtube": {
                     # mweb is the recommended client when using a PO-token provider.
                     # web_safari is a fallback for videos that expose HLS audio.
@@ -3066,8 +3068,7 @@ class GameCommunityCog(commands.Cog):
                 "youtubepot-bgutilscript": {
                     "server_home": ["/opt/bgutil-ytdlp-pot-provider/server"],
                 },
-            },
-        }
+            }
 
         # Never put YouTube cookies in source code or logs. Railway can provide
         # them as a sealed environment variable, or as a mounted file.
@@ -3155,16 +3156,34 @@ class GameCommunityCog(commands.Cog):
         host = (parsed.hostname or "").lower().rstrip(".")
         if parsed.scheme != "https" or not host or parsed.username or parsed.password:
             raise ValueError("استخدم رابط HTTPS عامًا وصحيحًا.")
-        allowed_domains = (
-            "youtube.com",
-            "youtu.be",
-            "soundcloud.com",
-            "vimeo.com",
-            "twitch.tv",
-        )
-        if not any(host == domain or host.endswith("." + domain) for domain in allowed_domains):
+
+        # Spotify does not expose full-track audio streams to third-party bots.
+        # Do not attempt to bypass its DRM or scrape its protected playback.
+        if host == "spotify.com" or host.endswith(".spotify.com"):
             raise ValueError(
-                "الرابط غير مدعوم حاليًا. استخدم رابطًا عامًا من YouTube أو SoundCloud أو Vimeo أو Twitch."
+                "روابط Spotify لا توفر بث الأغاني الكامل للبوتات الخارجية. "
+                "أرسل رابطًا عامًا من TikTok أو SoundCloud أو رابط ملف صوتي مباشر بدلًا منه."
+            )
+
+        allowed_domains = (
+            "youtube.com", "youtu.be", "soundcloud.com", "vimeo.com", "twitch.tv",
+            "tiktok.com", "instagram.com", "facebook.com", "fb.watch",
+            "x.com", "twitter.com", "reddit.com", "redd.it",
+            "dailymotion.com", "dai.ly", "bandcamp.com", "mixcloud.com",
+        )
+        media_path = (parsed.path or "").lower().split("?", 1)[0]
+        direct_audio = media_path.endswith((
+            ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac",
+            ".mp4", ".webm", ".m3u8", ".mpd",
+        ))
+        supported_host = any(
+            host == domain or host.endswith("." + domain)
+            for domain in allowed_domains
+        )
+        if not supported_host and not direct_audio:
+            raise ValueError(
+                "هذا الموقع غير مدعوم بعد. جرّب رابطًا عامًا من TikTok أو SoundCloud "
+                "أو Vimeo أو Twitch أو رابط MP3/M4A مباشر."
             )
 
         config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
@@ -3198,10 +3217,10 @@ class GameCommunityCog(commands.Cog):
             "REX audio stream prepared guild=%s host=%s duration=%s headers=%s",
             guild.id, stream_host, _duration, sorted(stream_headers.keys()),
         )
-        audio_source = discord.FFmpegOpusAudio(
+        # Decode public source audio to PCM; discord.py encodes each frame
+        # with its loaded Opus library for the Discord voice connection.
+        audio_source = discord.FFmpegPCMAudio(
             stream_url,
-            bitrate=128,
-            codec="libopus",
             before_options=ffmpeg_before_options,
             options="-vn -sn -dn -loglevel warning",
         )
@@ -3209,18 +3228,18 @@ class GameCommunityCog(commands.Cog):
         def after_play(error):
             if error:
                 self.bot.logger.error(
-                    "REX Opus playback ended with an error in guild %s: %s",
+                    "REX PCM playback ended with an error in guild %s: %s",
                     guild.id, error,
                 )
             else:
                 self.bot.logger.info(
-                    "REX Opus playback finished normally in guild %s",
+                    "REX PCM playback finished normally in guild %s",
                     guild.id,
                 )
 
         voice_client.play(audio_source, after=after_play)
         self.bot.logger.info(
-            "REX Opus playback started guild=%s channel=%s connected=%s",
+            "REX PCM playback started guild=%s channel=%s connected=%s",
             guild.id, voice_channel.id, voice_client.is_connected(),
         )
         return title
