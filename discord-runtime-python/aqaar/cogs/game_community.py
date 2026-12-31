@@ -2994,7 +2994,7 @@ class GameCommunityCog(commands.Cog):
             ) from exc
 
     @staticmethod
-    def _extract_rex_stream(url: str) -> tuple[str, str, int | None]:
+    def _extract_rex_stream(url: str) -> tuple[str, str, int | None, dict[str, str]]:
         import os
         import tempfile
         import yt_dlp
@@ -3087,7 +3087,7 @@ class GameCommunityCog(commands.Cog):
             duration = None
         if duration is not None and duration > 7200:
             raise ValueError("مدة المقطع تتجاوز ساعتين. اختر مقطعًا أقصر.")
-        return str(stream_url), str(info.get("title") or "مقطع صوتي"), duration
+        return str(stream_url), str(info.get("title") or "مقطع صوتي"), duration, dict(info.get("http_headers") or {})
 
     async def play_rex_media(self, guild: discord.Guild, url: str) -> str:
         parsed = urlsplit(url)
@@ -3113,15 +3113,25 @@ class GameCommunityCog(commands.Cog):
             raise ValueError("حدد القناة الصوتية أولًا من زر تحديد روم صوتي في لوحة الإدارة.")
 
         voice_client = await self.connect_rex_voice(guild, voice_channel)
-        stream_url, title, _duration = await asyncio.to_thread(
+        stream_url, title, _duration, stream_headers = await asyncio.to_thread(
             self._extract_rex_stream, url
         )
         if voice_client.is_playing() or voice_client.is_paused():
             voice_client.stop()
 
+        import shlex
+        header_lines = "".join(
+            f"{key}: {value}\r\n"
+            for key, value in stream_headers.items()
+            if key and value and not any(char in str(key) + str(value) for char in "\r\n")
+        )
+        ffmpeg_before_options = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+        if header_lines:
+            ffmpeg_before_options += f" -headers {shlex.quote(header_lines)}"
+
         audio_source = discord.FFmpegPCMAudio(
             stream_url,
-            before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
+            before_options=ffmpeg_before_options,
             options="-vn -loglevel warning",
         )
 
