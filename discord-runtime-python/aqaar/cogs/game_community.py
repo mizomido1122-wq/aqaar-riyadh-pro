@@ -2261,6 +2261,353 @@ class GameCommunityCog(commands.Cog):
             await asyncio.gather(*tasks, return_exceptions=True)
         self._pending_ticket_replies.clear()
 
+
+    async def _fetch_adhkar_json(self, session: aiohttp.ClientSession, url: str):
+        async with session.get(
+            url,
+            headers={"User-Agent": "AqaarRiyadhBot/1.0 (Hisn Al-Muslim index)"},
+        ) as response:
+            response.raise_for_status()
+            raw = await response.text()
+        return json.loads(raw.lstrip("\\ufeff"))
+
+    @staticmethod
+    def _adhkar_group_for_title(title: str) -> str:
+        value = str(title or "").casefold()
+        groups = [
+            ("أذكار اليوم والليلة", ("الصباح", "المساء", "النوم", "الاستيقاظ", "الوتر", "التسبيح", "التهليل", "التكبير", "الاستغفار", "التوبة")),
+            ("الصلاة والطهارة والمسجد", ("الصلاة", "الصلاة", "الوضوء", "الأذان", "الآذان", "الركوع", "السجود", "التشهد", "المسجد")),
+            ("البيت والطعام واللباس", ("المنزل", "البيت", "الخلاء", "الطعام", "الشراب", "الثوب", "لبس", "اللباس")),
+            ("السفر والحج والمواسم", ("السفر", "المسافر", "الركوب", "القرية", "البلدة", "السوق", "الحج", "العمرة", "عرفة", "الصائم", "إفطار", "المطر", "الريح", "الرعد", "الهلال")),
+            ("المرض والهم والحفظ", ("المرض", "المريض", "الهم", "الحزن", "الكرب", "الخوف", "الظلم", "الوسوسة", "الشيطان", "الدين", "المصيبة", "الأولاد", "الفزع", "العين")),
+            ("الأسرة والمجتمع والآداب", ("المولود", "المتزوج", "الزواج", "العطاس", "المجلس", "السلام", "المعروف", "المدح", "الحب", "التعزية", "الميت", "القبور")),
+        ]
+        for group_name, keywords in groups:
+            if any(keyword in value for keyword in keywords):
+                return group_name
+        return "أدعية وأذكار متنوعة"
+
+    async def setup_adhkar_channel(self, guild: discord.Guild) -> str:
+        """Create or reuse a read-only adhkar room and fill it from the public Hisn Al-Muslim index."""
+        bot_member = guild.me
+        if bot_member is None or not bot_member.guild_permissions.manage_channels:
+            raise PermissionError("البوت يحتاج صلاحية Manage Channels لإنشاء قناة الأذكار.")
+
+        timeout = aiohttp.ClientTimeout(total=25, connect=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            catalog = await self._fetch_adhkar_json(
+                session, "https://www.hisnmuslim.com/api/ar/husn_ar.json"
+            )
+
+            entries = catalog.get("العربية", []) if isinstance(catalog, dict) else []
+            if not isinstance(entries, list) or not entries:
+                raise RuntimeError("لم أستطع قراءة فهرس حصن المسلم. لم أنشئ قناة فارغة.")
+
+            featured_ids = {1, 25, 27, 28}
+            featured_payloads = []
+            for entry in entries:
+                try:
+                    chapter_id = int(entry.get("ID", 0))
+                except (TypeError, ValueError):
+                    continue
+                if chapter_id not in featured_ids:
+                    continue
+                try:
+                    data = await self._fetch_adhkar_json(
+                        session,
+                        f"https://www.hisnmuslim.com/api/ar/{chapter_id}.json",
+                    )
+                    if isinstance(data, dict) and data:
+                        chapter_title = next(iter(data.keys()))
+                        chapter_items = data.get(chapter_title, [])
+                        if isinstance(chapter_items, list) and chapter_items:
+                            featured_payloads.append((chapter_title, chapter_items))
+                except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, json.JSONDecodeError):
+                    self.bot.logger.warning(
+                        "Could not fetch featured Hisn Al-Muslim chapter %s",
+                        chapter_id,
+                    )
+
+        category = discord.utils.get(guild.categories, name="🕌・الأذكار")
+        if category is None:
+            category = discord.utils.get(guild.categories, name="الأذكار")
+        if category is None:
+            category = await guild.create_category(
+                "🕌・الأذكار",
+                reason="إعداد قناة الأذكار من لوحة إدارة REX",
+            )
+
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict):
+            config = {}
+        channel_id = int(config.get("adhkar_channel_id", 0) or 0)
+        channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(channel, discord.TextChannel):
+            channel = discord.utils.get(category.text_channels, name="الأذكار")
+        if not isinstance(channel, discord.TextChannel):
+            channel = discord.utils.get(guild.text_channels, name="الأذكار")
+
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(
+                view_channel=True,
+                read_message_history=True,
+                send_messages=False,
+                add_reactions=False,
+            ),
+            bot_member: discord.PermissionOverwrite(
+                view_channel=True,
+                read_message_history=True,
+                send_messages=True,
+                embed_links=True,
+                attach_files=True,
+                manage_messages=True,
+            ),
+        }
+        if isinstance(channel, discord.TextChannel):
+            await channel.edit(
+                category=category,
+                overwrites=overwrites,
+                topic="أذكار وأدعية من حصن المسلم من أذكار الكتاب والسنة.",
+                reason="تحديث قناة أذكار REX",
+            )
+        else:
+            channel = await guild.create_text_channel(
+                "الأذكار",
+                category=category,
+                overwrites=overwrites,
+                topic="أذكار وأدعية من حصن المسلم من أذكار الكتاب والسنة.",
+                reason="إنشاء قناة أذكار REX",
+            )
+
+        # Prepare short complete daily chapters first, then publish the full 133-topic index.
+        posts: list[tuple[str, str]] = []
+        for chapter_title, chapter_items in featured_payloads:
+            lines = []
+            for item in chapter_items:
+                text_value = str(item.get("ARABIC_TEXT", "")).strip()
+                if not text_value:
+                    continue
+                try:
+                    repeat = int(item.get("REPEAT", 1) or 1)
+                except (TypeError, ValueError):
+                    repeat = 1
+                lines.append(
+                    text_value + (f"\n**التكرار: {repeat} مرات**" if repeat > 1 else "")
+                )
+
+            current = ""
+            part = 1
+            for line in lines:
+                candidate = f"{current}\n\n{line}".strip()
+                if current and len(candidate) > 3500:
+                    posts.append((f"{chapter_title} • {part}", current))
+                    current = line
+                    part += 1
+                else:
+                    current = candidate
+            if current:
+                posts.append((f"{chapter_title} • {part}", current))
+
+        grouped: dict[str, list[str]] = {}
+        for index, entry in enumerate(entries):
+            title = str(entry.get("TITLE", "ذكر") or "ذكر").strip()
+            page_url = f"https://www.hisnmuslim.com/i/ar/{index}"
+            group_name = self._adhkar_group_for_title(title)
+            grouped.setdefault(group_name, []).append(f"• [{title}]({page_url})")
+
+        for group_name, links in grouped.items():
+            current = ""
+            part = 1
+            for link in links:
+                candidate = f"{current}\n{link}".strip()
+                if current and len(candidate) > 3500:
+                    posts.append((f"فهرس {group_name} • {part}", current))
+                    current = link
+                    part += 1
+                else:
+                    current = candidate
+            if current:
+                posts.append((f"فهرس {group_name} • {part}", current))
+
+        if not posts:
+            raise RuntimeError("لم أستطع تجهيز محتوى الأذكار.")
+
+        old_ids = config.get("adhkar_message_ids", [])
+        if not isinstance(old_ids, list):
+            old_ids = []
+        message_ids: list[int] = []
+        for index, (title, description) in enumerate(posts):
+            embed = discord.Embed(
+                title=f"🕌 {title[:240]}",
+                description=description[:4000],
+                colour=discord.Colour(0x176B5B),
+            )
+            embed.add_field(
+                name="المصدر",
+                value="[حصن المسلم من أذكار الكتاب والسنة](https://www.hisnmuslim.com/)",
+                inline=False,
+            )
+            embed.set_footer(
+                text="إعداد REX • النصوص من حصن المسلم، والفهرس يضم أبواب الأذكار والأدعية"
+            )
+            filename = f"adhkar-{index + 1:02d}.png"
+            banner = discord.File(
+                io.BytesIO(make_adhkar_banner(index)),
+                filename=filename,
+            )
+            embed.set_image(url=f"attachment://{filename}")
+
+            message = None
+            if index < len(old_ids):
+                try:
+                    old_message = await channel.fetch_message(int(old_ids[index]))
+                    if old_message.author.id == self.bot.user.id:
+                        message = old_message
+                except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    message = None
+
+            if message is not None:
+                await message.edit(
+                    content=None,
+                    embed=embed,
+                    attachments=[banner],
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                message_ids.append(message.id)
+            else:
+                sent = await channel.send(
+                    embed=embed,
+                    file=banner,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                message_ids.append(sent.id)
+                await asyncio.sleep(0.65)
+
+        # Remove only older REX messages recorded by this feature; never touch member posts.
+        for old_id in old_ids[len(posts):]:
+            try:
+                old_message = await channel.fetch_message(int(old_id))
+                if old_message.author.id == self.bot.user.id:
+                    await old_message.delete()
+            except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
+
+        config["adhkar_channel_id"] = channel.id
+        config["adhkar_message_ids"] = message_ids
+        config["adhkar_source"] = "hisnmuslim"
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        return (
+            f"✅ تم تجهيز {channel.mention} ونشر **{len(entries)} بابًا** من الأذكار والأدعية، "
+            f"مع نصوص الأذكار اليومية المتاحة وصور زخرفية أسفل المنشورات. "
+            "القناة للقراءة فقط حتى تبقى مرتبة."
+        )
+
+    async def connect_rex_voice(
+        self, guild: discord.Guild, channel: discord.VoiceChannel
+    ) -> discord.VoiceClient:
+        bot_member = guild.me
+        if bot_member is None:
+            raise RuntimeError("تعذر العثور على حساب البوت داخل السيرفر.")
+        permissions = channel.permissions_for(bot_member)
+        if not all((permissions.view_channel, permissions.connect, permissions.speak)):
+            raise RuntimeError("البوت يحتاج View Channel وConnect وSpeak في القناة الصوتية.")
+        try:
+            import nacl  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError("دعم الصوت غير مثبت في هذا الإصدار من البوت.") from exc
+
+        voice_client = guild.voice_client
+        if voice_client and voice_client.is_connected():
+            if voice_client.channel and voice_client.channel.id != channel.id:
+                await voice_client.move_to(channel)
+            return voice_client
+        return await channel.connect(timeout=25, reconnect=True, self_deaf=True)
+
+    @staticmethod
+    def _extract_rex_stream(url: str) -> tuple[str, str, int | None]:
+        import yt_dlp
+
+        options = {
+            "format": "bestaudio/best",
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "socket_timeout": 20,
+            "retries": 2,
+            "fragment_retries": 2,
+            "ignoreerrors": False,
+        }
+        with yt_dlp.YoutubeDL(options) as downloader:
+            info = downloader.extract_info(url, download=False)
+        if not isinstance(info, dict) or info.get("entries"):
+            raise ValueError("هذا الرابط لا يشير إلى مقطع واحد قابل للتشغيل.")
+        stream_url = info.get("url")
+        if not stream_url:
+            raise ValueError("لم أجد رابط بث صوتي لهذا الفيديو.")
+        duration = info.get("duration")
+        try:
+            duration = int(duration) if duration is not None else None
+        except (TypeError, ValueError):
+            duration = None
+        if duration is not None and duration > 7200:
+            raise ValueError("مدة المقطع تتجاوز ساعتين. اختر مقطعًا أقصر.")
+        return str(stream_url), str(info.get("title") or "مقطع صوتي"), duration
+
+    async def play_rex_media(self, guild: discord.Guild, url: str) -> str:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+            raise ValueError("استخدم رابط HTTPS عامًا وصحيحًا.")
+        allowed_domains = (
+            "youtube.com",
+            "youtu.be",
+            "soundcloud.com",
+            "vimeo.com",
+            "twitch.tv",
+        )
+        if not any(host == domain or host.endswith("." + domain) for domain in allowed_domains):
+            raise ValueError(
+                "الرابط غير مدعوم حاليًا. استخدم رابطًا عامًا من YouTube أو SoundCloud أو Vimeo أو Twitch."
+            )
+
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        channel_id = int(config.get("rex_voice_channel_id", 0) or 0) if isinstance(config, dict) else 0
+        voice_channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(voice_channel, discord.VoiceChannel):
+            raise ValueError("حدد القناة الصوتية أولًا من زر تحديد روم صوتي في لوحة الإدارة.")
+
+        voice_client = await self.connect_rex_voice(guild, voice_channel)
+        stream_url, title, _duration = await asyncio.to_thread(
+            self._extract_rex_stream, url
+        )
+        if voice_client.is_playing() or voice_client.is_paused():
+            voice_client.stop()
+
+        audio_source = discord.FFmpegPCMAudio(
+            stream_url,
+            before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
+            options="-vn -loglevel warning",
+        )
+
+        def after_play(error):
+            if error:
+                self.bot.logger.warning(
+                    "REX voice playback ended with an error in guild %s: %s",
+                    guild.id, error,
+                )
+
+        voice_client.play(audio_source, after=after_play)
+        return title
+
+    async def stop_rex_voice(self, guild: discord.Guild) -> bool:
+        voice_client = guild.voice_client
+        if voice_client is None or not voice_client.is_connected():
+            return False
+        if voice_client.is_playing() or voice_client.is_paused():
+            voice_client.stop()
+            return True
+        return False
+
     async def _load_custom_welcome_background(self, channel: discord.TextChannel) -> bytes | None:
         """Load this guild's own uploaded welcome background, including animated formats."""
         directory=Path("/data/welcome-backgrounds")
