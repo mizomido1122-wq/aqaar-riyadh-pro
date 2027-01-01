@@ -2727,7 +2727,7 @@ def _orbs_list_tasks(user_id: int):
         connection.close()
 
 
-def _orbs_complete_task(user_id: int, task_id: int):
+def _orbs_complete_task(user_id: int, task_id: int, reward_received: int = 0):
     connection = _orbs_open_db()
     try:
         row = connection.execute(
@@ -2736,21 +2736,22 @@ def _orbs_complete_task(user_id: int, task_id: int):
         ).fetchone()
         if not row:
             return None
-        task_name, reward, status = row
+        task_name, old_reward, status = row
         if status == "completed":
-            return (task_name, int(reward), True)
+            return (task_name, int(old_reward), True)
         now = _orbs_now()
+        actual_reward = max(0, min(10000, int(reward_received)))
         connection.execute(
-            "UPDATE orbs_tasks SET status = 'completed', completed_at = ? WHERE id = ? AND user_id = ?",
-            (now, int(task_id), str(user_id)),
+            "UPDATE orbs_tasks SET status = 'completed', reward = ?, completed_at = ? WHERE id = ? AND user_id = ?",
+            (actual_reward, now, int(task_id), str(user_id)),
         )
-        if int(reward) > 0:
+        if actual_reward > 0:
             connection.execute(
                 "INSERT INTO orbs_entries (user_id, task_name, reward, created_at) VALUES (?, ?, ?, ?)",
-                (str(user_id), task_name[:80], int(reward), now),
+                (str(user_id), task_name[:80], actual_reward, now),
             )
         connection.commit()
-        return (task_name, int(reward), False)
+        return (task_name, actual_reward, False)
     finally:
         connection.close()
 
@@ -2852,6 +2853,73 @@ class OrbsTaskSelect(discord.ui.Select):
         )
 
 
+class OrbsTaskCompleteModal(discord.ui.Modal, title="تأكيد إنجاز المهمة"):
+    reward_received = discord.ui.TextInput(
+        label="كم Orbs استلمت فعلياً؟",
+        placeholder="اكتب العدد أو اتركه فارغاً إذا لم تستلم مكافأة",
+        required=False,
+        max_length=6,
+    )
+
+    def __init__(self, owner_id: int, task_id: int):
+        super().__init__(timeout=180)
+        self.owner_id = int(owner_id)
+        self.task_id = int(task_id)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "هذا التأكيد مخصص لصاحب القائمة فقط.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        raw = str(self.reward_received.value or "").strip()
+        try:
+            amount = int(raw) if raw else 0
+        except ValueError:
+            await interaction.response.send_message(
+                "اكتب عدد Orbs كرقم صحيح أو اتركه فارغاً.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        if amount < 0 or amount > 10000:
+            await interaction.response.send_message(
+                "العدد يجب أن يكون بين 0 و10000.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        try:
+            result = await asyncio.to_thread(
+                _orbs_complete_task, self.owner_id, self.task_id, amount
+            )
+        except Exception:
+            await interaction.response.send_message(
+                "تعذر تحديث حالة المهمة.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        if result is None:
+            response = "المهمة غير موجودة في قائمتك."
+        else:
+            task_name, actual_reward, already_done = result
+            if already_done:
+                response = f"المهمة مكتملة مسبقاً: **{discord.utils.escape_markdown(task_name)}**."
+            elif actual_reward:
+                response = (
+                    f"✅ تم تسجيل إنجاز **{discord.utils.escape_markdown(task_name)}**. "
+                    f"تمت إضافة **{actual_reward:,} Orbs** إلى مجموعك المسجل."
+                )
+            else:
+                response = (
+                    f"✅ تم تسجيل إنجاز **{discord.utils.escape_markdown(task_name)}**. "
+                    "لم يُضف رصيد لأنك تركت المكافأة فارغة."
+                )
+        await interaction.response.send_message(
+            response + "\nهذا تسجيل يدوي منك، وليس تحققاً آلياً من Discord.",
+            ephemeral=interaction.guild is not None,
+        )
+
+
 class OrbsTaskActionsView(discord.ui.View):
     def __init__(self, owner_id: int, tasks):
         super().__init__(timeout=180)
@@ -2876,38 +2944,8 @@ class OrbsTaskActionsView(discord.ui.View):
                 ephemeral=interaction.guild is not None,
             )
             return
-        try:
-            result = await asyncio.to_thread(
-                _orbs_complete_task, self.owner_id, self.selected_task_id
-            )
-        except Exception:
-            await interaction.response.send_message(
-                "تعذر تحديث حالة المهمة.",
-                ephemeral=interaction.guild is not None,
-            )
-            return
-        if result is None:
-            await interaction.response.send_message(
-                "المهمة غير موجودة في قائمتك.",
-                ephemeral=interaction.guild is not None,
-            )
-            return
-        task_name, reward, already_done = result
-        if already_done:
-            response = f"هذه المهمة مسجلة كمكتملة مسبقاً: **{discord.utils.escape_markdown(task_name)}**."
-        elif reward:
-            response = (
-                f"✅ تم تسجيل إكمال **{discord.utils.escape_markdown(task_name)}**. "
-                f"أُضيفت **{reward:,} Orbs** إلى مجموعك المسجل."
-            )
-        else:
-            response = (
-                f"✅ تم تسجيل إكمال **{discord.utils.escape_markdown(task_name)}**. "
-                "لم تُضف Orbs للمجموع لأنك لم تحدد مكافأة عند إضافة المهمة."
-            )
-        await interaction.response.send_message(
-            response + "\nهذا تأكيد يدوي منك، وليس تحققاً آلياً من Discord.",
-            ephemeral=interaction.guild is not None,
+        await interaction.response.send_modal(
+            OrbsTaskCompleteModal(self.owner_id, self.selected_task_id)
         )
 
 
