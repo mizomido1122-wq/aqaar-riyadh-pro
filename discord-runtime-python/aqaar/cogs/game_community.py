@@ -4783,7 +4783,7 @@ class GameCommunityCog(commands.Cog):
 
             try:
                 await welcome.send(
-                    content=f"{welcome_title}\n{welcome_text}",
+                    content=welcome_text,
                     embed=card,
                     file=image_file,
                     view=None,
