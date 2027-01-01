@@ -644,6 +644,15 @@ def make_welcome_art(
     )
 
 
+def _welcome_image_extension(payload: bytes) -> str:
+    """Return a safe filename extension matching the uploaded welcome image."""
+    with Image.open(io.BytesIO(payload)) as image:
+        image_format = str(image.format or "PNG").upper()
+    return {"GIF": "gif", "WEBP": "webp", "PNG": "png", "JPEG": "jpg"}.get(
+        image_format, "png"
+    )
+
+
 def make_adhkar_banner(seed: int = 0) -> bytes:
     """Create a lightweight Islamic geometric banner locally; no external image service is required."""
     import math
@@ -1702,23 +1711,21 @@ class RexAdminPanelView(discord.ui.View):
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
             member=interaction.user
-            avatar=await member.display_avatar.read()
             cog=self.bot.get_cog("GameCommunityCog")
             background=await cog._load_custom_welcome_background(channel) if cog else None
-            server_name=str(config.get("custom_welcome_server_name") or interaction.guild.name)
-            caption=str(config.get("custom_welcome_message") or "نورت {server}!")
-            caption=caption.replace("{name}",member.display_name).replace("{server}",server_name).replace("{mention}",f"@{member.display_name}")
-            image=make_welcome_art(member,avatar,background,caption,server_name)
+            if not background:
+                background=await asyncio.to_thread(make_minecraft_welcome_background)
+            extension=_welcome_image_extension(background)
+            filename=f"rex-welcome-test.{extension}"
             embed=discord.Embed(
                 title="🎉 معاينة الترحيب",
-                description="هذه تجربة فقط. عند دخول عضو جديد ستظهر صورته واسمه تلقائياً، دون بدء تسجيل أو طلب إجابات.",
+                description="هذه معاينة للخلفية فقط. سيظهر منشن العضو ورقمه في نص رسالة الترحيب خارج الصورة.",
                 colour=discord.Colour(0x7652D6),
             )
-            embed.set_author(name=f"أهلاً بك يا {member.display_name}",icon_url=member.display_avatar.url)
-            embed.set_image(url="attachment://rex-welcome-test.gif")
+            embed.set_image(url=f"attachment://{filename}")
             await channel.send(
                 embed=embed,
-                file=discord.File(io.BytesIO(image),filename="rex-welcome-test.gif"),
+                file=discord.File(io.BytesIO(background),filename=filename),
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             await interaction.followup.send(
@@ -4801,28 +4808,25 @@ class GameCommunityCog(commands.Cog):
                     "قبل دخول قنوات المجتمع."
                 )
 
-            card = discord.Embed(
-                title=welcome_title,
-                description=welcome_text,
-                colour=discord.Colour(0x7652D6),
+            # Keep the Minecraft animation as a clean image. The mention and
+            # member ordinal belong in the message text, never baked into the artwork.
+            background = await self._load_custom_welcome_background(welcome)
+            if not background:
+                background = await asyncio.to_thread(make_minecraft_welcome_background)
+            image_extension = _welcome_image_extension(background)
+            image_filename = f"welcome-background.{image_extension}"
+            image_file = discord.File(
+                io.BytesIO(background), filename=image_filename
             )
-            card.set_author(name=f"مرحبًا بك في {server_display_name}")
-            card.add_field(
-                name="ترتيبك في السيرفر",
-                value=f"**#{member_number}**",
-                inline=True,
-            )
-            card.add_field(
-                name="عدد الأعضاء",
-                value=f"**{member_total}**",
-                inline=True,
-            )
+            card = discord.Embed(colour=discord.Colour(0x7652D6))
+            card.set_image(url=f"attachment://{image_filename}")
             card.set_footer(text=server_display_name)
 
             try:
                 await welcome.send(
-                    content=member.mention,
+                    content=f"{welcome_title}\n{welcome_text}",
                     embed=card,
+                    file=image_file,
                     view=None,
                     allowed_mentions=discord.AllowedMentions(
                         users=True, roles=False, everyone=False
@@ -6431,13 +6435,13 @@ class GameCommunityCog(commands.Cog):
 
     @app_commands.command(
         name="welcome_image",
-        description="ارفع خلفية ترحيب متحركة وسيضيف البوت صورة العضو واسمه تلقائيًا",
+        description="ارفع خلفية ماينكرافت للترحيب؛ سيظهر المنشن ورقم العضو في نص الرسالة",
     )
     @app_commands.guild_only()
     @app_commands.describe(
-        image="ارفع GIF متحركًا أو WEBP أو PNG أو JPG لخلفية الترحيب",
+        image="ارفع GIF متحركًا أو WEBP أو PNG أو JPG كخلفية فقط",
         server_name="اسم السيرفر الذي سيظهر على بطاقة الترحيب",
-        message="رسالة الترحيب. يمكنك استخدام {name} و{server} و{mention}",
+        message="النص الذي يظهر خارج الصورة. استخدم {name} و{server} و{mention} و{number}",
     )
     async def welcome_image_command(
         self,
@@ -6528,33 +6532,18 @@ class GameCommunityCog(commands.Cog):
                 config["welcome_channel_id"] = interaction.channel.id
             await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
 
-            avatar = None
-            try:
-                avatar = await member.display_avatar.read()
-            except discord.HTTPException:
-                pass
-            preview_caption = (
-                welcome_message.replace("{name}", member.display_name)
-                .replace("{server}", display_name)
-                .replace("{mention}", f"@{member.display_name}")
-            )
-            preview_bytes = make_welcome_art(
-                member, avatar, raw, preview_caption, display_name
-            )
-            preview = discord.File(
-                io.BytesIO(preview_bytes), filename="welcome-preview.gif"
-            )
+            preview_filename = f"welcome-preview{extension}"
+            preview = discord.File(io.BytesIO(raw), filename=preview_filename)
             embed = discord.Embed(
                 title="✅ تم حفظ إعداد الترحيب",
                 description=(
-                    f"اسم السيرفر على التصميم: **{discord.utils.escape_markdown(display_name)}**\n"
-                    f"الخلفية: **{'متحركة' if frame_count > 1 else 'ثابتة'}** ({frame_count} إطار)\n"
-                    "عند دخول عضو جديد سيضيف البوت صورته واسمه تلقائيًا، "
-                    "مع الاحتفاظ بحركة الخلفية إذا كانت متحركة."
+                    f"الخلفية: **{'متحركة' if frame_count > 1 else 'ثابتة'}** ({frame_count} إطار).\n"
+                    "ستظهر الصورة وحدها دون كتابة أو صورة عضو عليها. "
+                    "سيظهر منشن العضو ورقمه في نص رسالة الترحيب خارج الصورة."
                 ),
                 colour=discord.Colour(0x7652D6),
             )
-            embed.set_image(url="attachment://welcome-preview.gif")
+            embed.set_image(url=f"attachment://{preview_filename}")
             await interaction.followup.send(
                 embed=embed, file=preview, ephemeral=True
             )
