@@ -4758,55 +4758,14 @@ class GameCommunityCog(commands.Cog):
             server_display_name = str(
                 config.get("custom_welcome_server_name") or member.guild.name
             ).strip()[:40] or member.guild.name
-            welcome_title = str(
-                config.get("custom_welcome_title") or "🎉 أهلاً بك في {server}!"
-            ).replace("{server}", server_display_name)
 
-            custom_message = str(config.get("custom_welcome_message") or "").strip()
-            if custom_message:
-                welcome_text = custom_message
-                replacements = {
-                    "{name}": member.display_name,
-                    "{mention}": member.mention,
-                    "{server}": server_display_name,
-                    "{number}": str(member_number),
-                    "{member_number}": str(member_number),
-                    "{count}": str(member_total),
-                    "{members}": str(member_total),
-                    "{member_count}": str(member_total),
-                    "{total_members}": str(member_total),
-                }
-                for marker, value in replacements.items():
-                    welcome_text = welcome_text.replace(marker, value)
-                if member.mention not in welcome_text:
-                    welcome_text += f" {member.mention}"
-                if not any(
-                    marker in custom_message
-                    for marker in ("{number}", "{member_number}")
-                ):
-                    welcome_text += (
-                        f"\n🎉 أنت العضو رقم **{member_number}** في السيرفر."
-                    )
-                if not any(
-                    marker in custom_message
-                    for marker in ("{count}", "{members}", "{member_count}", "{total_members}")
-                ):
-                    welcome_text += (
-                        f"\n👥 عدد الأعضاء الآن: **{member_total}**."
-                    )
-            else:
-                welcome_text = (
-                    f"يا هلا {member.mention}، نورت **{server_display_name}**!\n"
-                    f"🎉 أنت العضو رقم **{member_number}** في السيرفر.\n"
-                    f"👥 عدد الأعضاء الآن: **{member_total}**.\n"
-                    "نتمنى لك وقتًا ممتعًا!"
-                )
-
-            if questions_enabled:
-                welcome_text += (
-                    "\n\n📝 أكمل أسئلة الانضمام التي تظهر لك من Discord "
-                    "قبل دخول قنوات المجتمع."
-                )
+            # Short, predictable welcome text: three lines, then the member number.
+            welcome_text = (
+                f"👋 يا هلا {member.mention}!\\n"
+                f"💜 نورت سيرفر **{server_display_name}**.\\n"
+                "🎮 نتمنى لك وقتًا ممتعًا!\\n\\n"
+                f"🏆 أنت العضو رقم **{member_number}**."
+            )
 
             # Keep the Minecraft animation as a clean image. The mention and
             # member ordinal belong in the message text, never baked into the artwork.
