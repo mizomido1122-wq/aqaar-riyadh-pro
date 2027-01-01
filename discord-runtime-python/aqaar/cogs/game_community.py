@@ -2736,7 +2736,7 @@ class OrbsRecordModal(discord.ui.Modal, title="تسجيل إنجاز Orbs"):
             )
             return
         await interaction.response.send_message(
-            f"✅ تم تسجيل **{amount:,} Orbs** للمهمة: **{discord.utils.escape_markdown(task)}**.\\n"
+            f"✅ تم تسجيل **{amount:,} Orbs** للمهمة: **{discord.utils.escape_markdown(task)}**.\n"
             "هذا تسجيل يدوي حسب الرقم الذي أدخلته، وليس تحققاً من حساب Discord.",
             ephemeral=interaction.guild is not None,
         )
@@ -2798,11 +2798,11 @@ class OrbsTrackerView(discord.ui.View):
             description = "لم تسجل أي إنجاز بعد. استخدم زر **تسجيل إنجاز** بعد إكمال المهمة بنفسك."
         else:
             lines = [
-                f"• **{discord.utils.escape_markdown(name)}** — {int(reward):,} Orbs",
+                f"• **{discord.utils.escape_markdown(name)}** — {int(reward):,} Orbs"
                 for name, reward, created_at in rows
             ]
-            description = "\\n".join(lines)
-            description += f"\\n\\n**إجمالي ما سجلته يدوياً: {total:,} Orbs**"
+            description = "\n".join(lines)
+            description += f"\n\n**إجمالي ما سجلته يدوياً: {total:,} Orbs**"
         embed = discord.Embed(
             title="📊 سجل Orbs الخاص بك",
             description=description,
