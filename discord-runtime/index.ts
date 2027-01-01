@@ -94,6 +94,18 @@ function formatWelcome(text, member) {
     .replaceAll("{memberCount}", String(member.guild.memberCount || 0));
 }
 async function makeWelcomeCard(member, c) {
+  if (c.welcomeImagePath) {
+    const imagePath = String(c.welcomeImagePath);
+    const extension = imagePath.toLowerCase().split(".").pop();
+    const normalizedExtension = extension === "jpeg" ? "jpg" : extension;
+    if (!["png", "jpg", "webp", "gif"].includes(normalizedExtension)) {
+      throw new Error("Unsupported welcome image format.");
+    }
+    return {
+      buffer: await readFile(imagePath),
+      filename: "welcome." + normalizedExtension
+    };
+  }
   const width = 1200, height = 480;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
@@ -147,7 +159,7 @@ async function makeWelcomeCard(member, c) {
   ctx.font = "22px sans-serif";
   ctx.fillStyle = "rgba(255,255,255,0.9)";
   ctx.fillText(member.guild.name, 600, 425, 1100);
-  return canvas.toBuffer("image/png");
+  return { buffer: canvas.toBuffer("image/png"), filename: "welcome.png" };
 }
 function isStaff(member, c) {
   if (!member || member.user.bot) return false;
@@ -293,14 +305,18 @@ client.on("guildMemberAdd", async member => {
     const channel = await member.guild.channels.fetch(c.welcomeChannelId);
     if (!channel?.isTextBased()) return;
     const image = await makeWelcomeCard(member, c);
-    const file = new AttachmentBuilder(image, { name: "welcome.png" });
+    const file = new AttachmentBuilder(image.buffer, { name: image.filename });
     const embed = new EmbedBuilder()
       .setColor(0x6478e8)
-      .setDescription(formatWelcome(c.welcomeMessage, member))
-      .setImage("attachment://welcome.png")
+      .setImage("attachment://" + image.filename)
       .setFooter({ text: member.guild.name })
       .setTimestamp();
-    await channel.send({ embeds: [embed], files: [file], allowedMentions: { users: [member.id] } });
+    await channel.send({
+      content: formatWelcome(c.welcomeMessage, member),
+      embeds: [embed],
+      files: [file],
+      allowedMentions: { users: [member.id] }
+    });
   } catch (e) {
     console.error("Welcome event failed:", e);
   }
@@ -371,7 +387,7 @@ Bun.serve({
           const form = await request.formData();
           const image = form.get("image");
           if (!(image instanceof File) || !image.size) return json({ ok: false, error: "أرسل صورة ضمن الحقل image." }, 400);
-          if (!["image/png", "image/jpeg", "image/webp"].includes(image.type)) return json({ ok: false, error: "الصيغ المدعومة PNG وJPG وWEBP." }, 415);
+          if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(image.type)) return json({ ok: false, error: "الصيغ المدعومة PNG وJPG وWEBP وGIF." }, 415);
           if (image.size > 8 * 1024 * 1024) return json({ ok: false, error: "حجم الصورة الأقصى 8 ميجابايت." }, 413);
           const ext = image.type.split("/")[1].replace("jpeg", "jpg");
           const imagePath = join(IMAGE_DIR, guildId + "." + ext);
