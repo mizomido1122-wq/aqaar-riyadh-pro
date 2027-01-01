@@ -2648,24 +2648,39 @@ def _orbs_open_db():
         """
     )
     connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS orbs_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            task_name TEXT NOT NULL,
+            reward INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'new',
+            created_at TEXT NOT NULL,
+            completed_at TEXT
+        )
+        """
+    )
+    connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_orbs_entries_user ON orbs_entries(user_id, id DESC)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_orbs_tasks_user ON orbs_tasks(user_id, status, id DESC)"
     )
     connection.commit()
     return connection
 
 
-def _orbs_record(user_id: int, task_name: str, reward: int) -> None:
+def _orbs_now():
     import datetime as _datetime
+    return _datetime.datetime.now(_datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _orbs_record(user_id: int, task_name: str, reward: int) -> None:
     connection = _orbs_open_db()
     try:
         connection.execute(
             "INSERT INTO orbs_entries (user_id, task_name, reward, created_at) VALUES (?, ?, ?, ?)",
-            (
-                str(user_id),
-                task_name[:80],
-                int(reward),
-                _datetime.datetime.now(_datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-            ),
+            (str(user_id), task_name[:80], int(reward), _orbs_now()),
         )
         connection.commit()
     finally:
@@ -2688,17 +2703,69 @@ def _orbs_get_progress(user_id: int):
         connection.close()
 
 
-class OrbsRecordModal(discord.ui.Modal, title="تسجيل إنجاز Orbs"):
+def _orbs_add_task(user_id: int, task_name: str, reward: int = 0) -> int:
+    connection = _orbs_open_db()
+    try:
+        cursor = connection.execute(
+            "INSERT INTO orbs_tasks (user_id, task_name, reward, status, created_at) VALUES (?, ?, ?, 'new', ?)",
+            (str(user_id), task_name[:100], int(reward), _orbs_now()),
+        )
+        connection.commit()
+        return int(cursor.lastrowid)
+    finally:
+        connection.close()
+
+
+def _orbs_list_tasks(user_id: int):
+    connection = _orbs_open_db()
+    try:
+        return connection.execute(
+            "SELECT id, task_name, reward, status, created_at FROM orbs_tasks WHERE user_id = ? ORDER BY CASE status WHEN 'new' THEN 0 ELSE 1 END, id DESC LIMIT 25",
+            (str(user_id),),
+        ).fetchall()
+    finally:
+        connection.close()
+
+
+def _orbs_complete_task(user_id: int, task_id: int):
+    connection = _orbs_open_db()
+    try:
+        row = connection.execute(
+            "SELECT task_name, reward, status FROM orbs_tasks WHERE id = ? AND user_id = ?",
+            (int(task_id), str(user_id)),
+        ).fetchone()
+        if not row:
+            return None
+        task_name, reward, status = row
+        if status == "completed":
+            return (task_name, int(reward), True)
+        now = _orbs_now()
+        connection.execute(
+            "UPDATE orbs_tasks SET status = 'completed', completed_at = ? WHERE id = ? AND user_id = ?",
+            (now, int(task_id), str(user_id)),
+        )
+        if int(reward) > 0:
+            connection.execute(
+                "INSERT INTO orbs_entries (user_id, task_name, reward, created_at) VALUES (?, ?, ?, ?)",
+                (str(user_id), task_name[:80], int(reward), now),
+            )
+        connection.commit()
+        return (task_name, int(reward), False)
+    finally:
+        connection.close()
+
+
+class OrbsTaskModal(discord.ui.Modal, title="إضافة مهمة إلى قائمتك"):
     task_name = discord.ui.TextInput(
-        label="اسم المهمة",
-        placeholder="مثال: إكمال مهمة Discord",
+        label="اسم المهمة كما تظهر في Discord",
+        placeholder="اكتب اسم المهمة",
         required=True,
-        max_length=80,
+        max_length=100,
     )
     reward = discord.ui.TextInput(
-        label="عدد Orbs التي حصلت عليها",
-        placeholder="اكتب الرقم فقط، مثال: 120",
-        required=True,
+        label="المكافأة المتوقعة (اختياري)",
+        placeholder="اكتب الرقم أو اتركه فارغاً",
+        required=False,
         max_length=6,
     )
 
@@ -2709,21 +2776,7 @@ class OrbsRecordModal(discord.ui.Modal, title="تسجيل إنجاز Orbs"):
     async def on_submit(self, interaction: discord.Interaction):
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message(
-                "هذا النموذج ليس مخصصاً لحسابك.",
-                ephemeral=interaction.guild is not None,
-            )
-            return
-        try:
-            amount = int(str(self.reward.value).strip())
-        except (TypeError, ValueError):
-            await interaction.response.send_message(
-                "اكتب عدد Orbs كرقم صحيح فقط.",
-                ephemeral=interaction.guild is not None,
-            )
-            return
-        if amount < 1 or amount > 10000:
-            await interaction.response.send_message(
-                "العدد يجب أن يكون بين 1 و10000.",
+                "هذه القائمة مخصصة لحسابك فقط.",
                 ephemeral=interaction.guild is not None,
             )
             return
@@ -2734,17 +2787,126 @@ class OrbsRecordModal(discord.ui.Modal, title="تسجيل إنجاز Orbs"):
                 ephemeral=interaction.guild is not None,
             )
             return
+        raw_reward = str(self.reward.value or "").strip()
         try:
-            await asyncio.to_thread(_orbs_record, interaction.user.id, task, amount)
-        except Exception:
+            amount = int(raw_reward) if raw_reward else 0
+        except ValueError:
             await interaction.response.send_message(
-                "تعذر حفظ السجل الآن. حاول مرة أخرى لاحقاً.",
+                "المكافأة يجب أن تكون رقماً صحيحاً أو تتركها فارغة.",
                 ephemeral=interaction.guild is not None,
             )
             return
+        if amount < 0 or amount > 10000:
+            await interaction.response.send_message(
+                "المكافأة يجب أن تكون بين 0 و10000.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        try:
+            task_id = await asyncio.to_thread(
+                _orbs_add_task, interaction.user.id, task, amount
+            )
+        except Exception:
+            await interaction.response.send_message(
+                "تعذر حفظ المهمة الآن.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        reward_text = f" والمكافأة المتوقعة **{amount:,} Orbs**" if amount else ""
         await interaction.response.send_message(
-            f"✅ تم تسجيل **{amount:,} Orbs** للمهمة: **{discord.utils.escape_markdown(task)}**.\n"
-            "هذا تسجيل يدوي حسب الرقم الذي أدخلته، وليس تحققاً من حساب Discord.",
+            f"✅ أُضيفت المهمة إلى قائمتك برقم **#{task_id}**{reward_text}.",
+            ephemeral=interaction.guild is not None,
+        )
+
+
+class OrbsTaskSelect(discord.ui.Select):
+    def __init__(self, owner_id: int, tasks):
+        self.owner_id = int(owner_id)
+        options = [
+            discord.SelectOption(
+                label=str(row[1])[:100],
+                value=str(row[0]),
+                description=(f"المكافأة المتوقعة: {int(row[2])} Orbs" if int(row[2]) else "مكافأة غير محددة"),
+            )
+            for row in tasks if row[3] == "new"
+        ][:25]
+        super().__init__(
+            placeholder="اختر المهمة التي أكملتها",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=not options,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "هذه القائمة مخصصة لصاحبها فقط.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        self.view.selected_task_id = int(self.values[0])
+        await interaction.response.send_message(
+            "تم اختيار المهمة. اضغط **تأكيد الإنجاز** بعد التأكد أنك أكملتها فعلاً في Discord.",
+            ephemeral=interaction.guild is not None,
+        )
+
+
+class OrbsTaskActionsView(discord.ui.View):
+    def __init__(self, owner_id: int, tasks):
+        super().__init__(timeout=180)
+        self.owner_id = int(owner_id)
+        self.selected_task_id = None
+        self.add_item(OrbsTaskSelect(owner_id, tasks))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "هذه القائمة مخصصة لصاحبها فقط.",
+                ephemeral=interaction.guild is not None,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="تأكيد الإنجاز", style=discord.ButtonStyle.success, emoji="✅")
+    async def confirm_complete(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.selected_task_id is None:
+            await interaction.response.send_message(
+                "اختر مهمة من القائمة أولاً.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        try:
+            result = await asyncio.to_thread(
+                _orbs_complete_task, self.owner_id, self.selected_task_id
+            )
+        except Exception:
+            await interaction.response.send_message(
+                "تعذر تحديث حالة المهمة.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        if result is None:
+            await interaction.response.send_message(
+                "المهمة غير موجودة في قائمتك.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        task_name, reward, already_done = result
+        if already_done:
+            response = f"هذه المهمة مسجلة كمكتملة مسبقاً: **{discord.utils.escape_markdown(task_name)}**."
+        elif reward:
+            response = (
+                f"✅ تم تسجيل إكمال **{discord.utils.escape_markdown(task_name)}**. "
+                f"أُضيفت **{reward:,} Orbs** إلى مجموعك المسجل."
+            )
+        else:
+            response = (
+                f"✅ تم تسجيل إكمال **{discord.utils.escape_markdown(task_name)}**. "
+                "لم تُضف Orbs للمجموع لأنك لم تحدد مكافأة عند إضافة المهمة."
+            )
+        await interaction.response.send_message(
+            response + "\nهذا تأكيد يدوي منك، وليس تحققاً آلياً من Discord.",
             ephemeral=interaction.guild is not None,
         )
 
@@ -2779,19 +2941,46 @@ class OrbsTrackerView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(
-        label="تسجيل إنجاز",
-        style=discord.ButtonStyle.success,
-        emoji="✅",
-    )
-    async def record_entry(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(OrbsRecordModal(self.owner_id))
+    @discord.ui.button(label="إضافة مهمة", style=discord.ButtonStyle.primary, emoji="➕")
+    async def add_task(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(OrbsTaskModal(self.owner_id))
 
-    @discord.ui.button(
-        label="عرض سجلي",
-        style=discord.ButtonStyle.primary,
-        emoji="📊",
-    )
+    @discord.ui.button(label="مهامي", style=discord.ButtonStyle.secondary, emoji="📋")
+    async def show_tasks(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            tasks = await asyncio.to_thread(_orbs_list_tasks, self.owner_id)
+        except Exception:
+            await interaction.response.send_message(
+                "تعذر تحميل قائمتك الآن.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        if not tasks:
+            await interaction.response.send_message(
+                "قائمتك فارغة. افتح مهام Discord، ثم أضف المهام التي تظهر لك باستخدام زر **إضافة مهمة**.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        lines = []
+        for task_id, name, reward, status, created_at in tasks:
+            state = "✅ مكتملة" if status == "completed" else "🆕 جديدة"
+            reward_label = f" — {int(reward):,} Orbs" if int(reward) else ""
+            lines.append(
+                f"#{task_id} **{discord.utils.escape_markdown(name)}** — {state}{reward_label}"
+            )
+        embed = discord.Embed(
+            title="📋 قائمة مهام Orbs",
+            description="\n".join(lines)[:4000],
+            colour=discord.Colour(0x7652D6),
+        )
+        embed.set_footer(text="القائمة التي أضفتها بنفسك؛ ليست قراءة مباشرة من حساب Discord.")
+        await interaction.response.send_message(
+            embed=embed,
+            view=OrbsTaskActionsView(self.owner_id, tasks),
+            ephemeral=interaction.guild is not None,
+        )
+
+    @discord.ui.button(label="عرض سجلي", style=discord.ButtonStyle.success, emoji="📊")
     async def show_progress(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             total, rows = await asyncio.to_thread(_orbs_get_progress, self.owner_id)
@@ -2802,7 +2991,7 @@ class OrbsTrackerView(discord.ui.View):
             )
             return
         if not rows:
-            description = "لم تسجل أي إنجاز بعد. استخدم زر **تسجيل إنجاز** بعد إكمال المهمة بنفسك."
+            description = "لم تسجل أي مكافآت بعد."
         else:
             lines = [
                 f"• **{discord.utils.escape_markdown(name)}** — {int(reward):,} Orbs"
@@ -2815,7 +3004,7 @@ class OrbsTrackerView(discord.ui.View):
             description=description,
             colour=discord.Colour(0x7652D6),
         )
-        embed.set_footer(text="السجل شخصي ويعتمد على إدخالاتك اليدوية، وليس قراءة مباشرة من Discord.")
+        embed.set_footer(text="السجل خاص بك ويعتمد على المكافآت التي سجلتها يدوياً.")
         await interaction.response.send_message(
             embed=embed,
             ephemeral=interaction.guild is not None,
@@ -2857,9 +3046,9 @@ class GameCommunityCog(commands.Cog):
         self._adhkar_tasks.clear()
 
 
-    @app_commands.command(
+        @app_commands.command(
         name="orbs",
-        description="افتح مهام Discord Orbs وسجّل إنجازاتك يدوياً",
+        description="افتح مهام Discord Orbs وأدر قائمتك وسجّل إنجازاتك",
     )
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     @app_commands.allowed_installs(guilds=True, users=True)
@@ -2867,15 +3056,14 @@ class GameCommunityCog(commands.Cog):
         embed = discord.Embed(
             title="✨ Discord Orbs",
             description=(
-                "من هنا تقدر تفتح مهام Discord الرسمية، ثم تسجّل إنجازاتك ومكافآتها في سجل خاص بك.\n\n"
-                "1. افتح مهام Discord من الزر أدناه.\n"
-                "2. أكمل المهمة بنفسك واستلم المكافأة من Discord.\n"
-                "3. ارجع واضغط **تسجيل إنجاز** لحفظ اسم المهمة وعدد Orbs.\n\n"
-                "ملاحظة: المهام والرصيد يختلفان من حساب إلى آخر. البوت لا يقرأ حسابك ولا ينفّذ المهام تلقائياً."
+                "افتح مهام Discord الرسمية، ثم أضف المهام التي تظهر لك إلى قائمتك. "
+                "بعد ما تنفذ المهمة بنفسك، اخترها من قائمة مهامي واضغط تأكيد الإنجاز.\n\n"
+                "تنبيه: لا يستطيع البوت قراءة مهام حسابك الخاصة أو تنفيذها نيابةً عنك؛ "
+                "زر الفتح ينقلك إلى Discord فقط."
             ),
             colour=discord.Colour(0x7652D6),
         )
-        embed.set_footer(text="سجل Orbs خاص بحسابك داخل البوت.")
+        embed.set_footer(text="قائمة وسجل شخصيان لحسابك داخل البوت.")
         await interaction.response.send_message(
             embed=embed,
             view=OrbsTrackerView(interaction.user.id),
