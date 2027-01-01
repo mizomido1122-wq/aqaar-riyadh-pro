@@ -234,6 +234,53 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
         except Exception:
             self.logger.exception("Could not synchronize /welcome_image globally")
 
+        # Publish /orbs globally so the command is available in bot DMs.
+        if not getattr(self, "_aqar_orbs_command_sync_initialized", False):
+            try:
+                application_id = getattr(self, "application_id", None)
+                if not application_id and self.user is not None:
+                    application_id = self.user.id
+                command = self.tree.get_command("orbs")
+                if application_id and command is not None:
+                    get_route = Route(
+                        "GET",
+                        "/applications/{application_id}/commands",
+                        application_id=application_id,
+                    )
+                    remote_commands = await self.http.request(get_route)
+                    if not isinstance(remote_commands, list):
+                        raise RuntimeError("Discord returned an invalid global command list")
+                    remote = next(
+                        (
+                            item for item in remote_commands
+                            if isinstance(item, dict) and item.get("name") == "orbs"
+                        ),
+                        None,
+                    )
+                    payload = command.to_dict(self.tree)
+                    if remote and remote.get("id"):
+                        patch_route = Route(
+                            "PATCH",
+                            "/applications/{application_id}/commands/{command_id}",
+                            application_id=application_id,
+                            command_id=str(remote["id"]),
+                        )
+                        await self.http.request(patch_route, json=payload)
+                        self.logger.info("Updated global application command /orbs")
+                    else:
+                        post_route = Route(
+                            "POST",
+                            "/applications/{application_id}/commands",
+                            application_id=application_id,
+                        )
+                        await self.http.request(post_route, json=payload)
+                        self.logger.info("Registered global application command /orbs")
+                    self._aqar_orbs_command_sync_initialized = True
+                else:
+                    self.logger.warning("Could not find /orbs in the application command tree")
+            except Exception:
+                self.logger.exception("Could not synchronize /orbs globally; will retry after restart")
+
         # Publish the Minecraft hub commands once; subsequent guild syncs still
         # follow the command names enabled in the owner dashboard.
         if not getattr(self, "_aqar_minecraft_commands_sync_initialized", False):
