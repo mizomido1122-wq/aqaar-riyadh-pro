@@ -2656,7 +2656,8 @@ def _orbs_open_db():
 
 def _orbs_record(user_id: int, task_name: str, reward: int) -> None:
     import datetime as _datetime
-    with _orbs_open_db() as connection:
+    connection = _orbs_open_db()
+    try:
         connection.execute(
             "INSERT INTO orbs_entries (user_id, task_name, reward, created_at) VALUES (?, ?, ?, ?)",
             (
@@ -2666,10 +2667,14 @@ def _orbs_record(user_id: int, task_name: str, reward: int) -> None:
                 _datetime.datetime.now(_datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             ),
         )
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def _orbs_get_progress(user_id: int):
-    with _orbs_open_db() as connection:
+    connection = _orbs_open_db()
+    try:
         total = connection.execute(
             "SELECT COALESCE(SUM(reward), 0) FROM orbs_entries WHERE user_id = ?",
             (str(user_id),),
@@ -2678,7 +2683,9 @@ def _orbs_get_progress(user_id: int):
             "SELECT task_name, reward, created_at FROM orbs_entries WHERE user_id = ? ORDER BY id DESC LIMIT 10",
             (str(user_id),),
         ).fetchall()
-    return int(total or 0), rows
+        return int(total or 0), rows
+    finally:
+        connection.close()
 
 
 class OrbsRecordModal(discord.ui.Modal, title="تسجيل إنجاز Orbs"):
@@ -2860,10 +2867,10 @@ class GameCommunityCog(commands.Cog):
         embed = discord.Embed(
             title="✨ Discord Orbs",
             description=(
-                "من هنا تقدر تفتح مهام Discord الرسمية، ثم تسجّل إنجازاتك ومكافآتها في سجل خاص بك.\\n\\n"
-                "1. افتح مهام Discord من الزر أدناه.\\n"
-                "2. أكمل المهمة بنفسك واستلم المكافأة من Discord.\\n"
-                "3. ارجع واضغط **تسجيل إنجاز** لحفظ اسم المهمة وعدد Orbs.\\n\\n"
+                "من هنا تقدر تفتح مهام Discord الرسمية، ثم تسجّل إنجازاتك ومكافآتها في سجل خاص بك.\n\n"
+                "1. افتح مهام Discord من الزر أدناه.\n"
+                "2. أكمل المهمة بنفسك واستلم المكافأة من Discord.\n"
+                "3. ارجع واضغط **تسجيل إنجاز** لحفظ اسم المهمة وعدد Orbs.\n\n"
                 "ملاحظة: المهام والرصيد يختلفان من حساب إلى آخر. البوت لا يقرأ حسابك ولا ينفّذ المهام تلقائياً."
             ),
             colour=discord.Colour(0x7652D6),
