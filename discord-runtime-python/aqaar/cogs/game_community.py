@@ -3012,9 +3012,11 @@ class OrbsTrackerView(discord.ui.View):
             colour=discord.Colour(0x7652D6),
         )
         embed.set_footer(text="القائمة التي أضفتها بنفسك؛ ليست قراءة مباشرة من حساب Discord.")
+        pending_tasks = [row for row in tasks if row[3] == "new"]
+        action_view = OrbsTaskActionsView(self.owner_id, pending_tasks) if pending_tasks else None
         await interaction.response.send_message(
             embed=embed,
-            view=OrbsTaskActionsView(self.owner_id, tasks),
+            view=action_view,
             ephemeral=interaction.guild is not None,
         )
 
