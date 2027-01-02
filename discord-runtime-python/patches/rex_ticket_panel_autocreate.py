@@ -1,0 +1,271 @@
+from pathlib import Path
+
+path = Path("/app/aqaar/cogs/game_community.py")
+source = path.read_text(encoding="utf-8")
+
+method = r'''
+    async def _ensure_rex_public_ticket_panel(self, guild: discord.Guild, rex_config=None):
+        rex_config = rex_config if isinstance(rex_config, dict) else {}
+        hub_config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
+        hub_config = hub_config if isinstance(hub_config, dict) else {}
+
+        # Only create the public entry point in a server that already has the REX
+        # community layout. Do not add ticket channels to unrelated guilds.
+        category_id = int(
+            rex_config.get("community_category_id")
+            or hub_config.get("community_category_id")
+            or 0
+        )
+        category = guild.get_channel(category_id) if category_id else None
+        if not isinstance(category, discord.CategoryChannel):
+            category = next(
+                (
+                    item for item in guild.categories
+                    if (
+                        "المجتمع" in item.name.casefold()
+                        or "community" in item.name.casefold()
+                        or ("rex" in item.name.casefold() and "ticket" not in item.name.casefold())
+                    )
+                ),
+                None,
+            )
+        if not isinstance(category, discord.CategoryChannel):
+            self.bot.logger.info(
+                "REX ticket panel skipped in guild %s: no REX community category found",
+                guild.id,
+            )
+            return False
+
+        panel_channel = None
+        candidate_ids = [
+            rex_config.get("ticket_panel_channel_id"),
+            hub_config.get("ticket_panel_channel_id"),
+        ]
+        hub_channels = hub_config.get("channels", {})
+        if isinstance(hub_channels, dict):
+            candidate_ids.extend(
+                [hub_channels.get("ticket_panel"), hub_channels.get("open-a-ticket")]
+            )
+        for raw_id in candidate_ids:
+            try:
+                channel_id = int(raw_id or 0)
+            except (TypeError, ValueError):
+                channel_id = 0
+            candidate = guild.get_channel(channel_id) if channel_id else None
+            if isinstance(candidate, discord.TextChannel):
+                panel_channel = candidate
+                break
+
+        if panel_channel is None:
+            panel_names = (
+                "فتح-تذكرة", "فتح تذكرة", "ticket-panel",
+                "open-a-ticket", "ticket-🎫", "مركز-التذاكر",
+            )
+            panel_channel = next(
+                (
+                    item for item in guild.text_channels
+                    if not str(item.topic or "").startswith("rex-ticket:")
+                    and any(name in item.name.casefold() for name in panel_names)
+                ),
+                None,
+            )
+
+        bot_member = guild.me
+        if panel_channel is None:
+            try:
+                overwrites = {
+                    guild.default_role: discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=False,
+                    ),
+                }
+                if bot_member is not None:
+                    overwrites[bot_member] = discord.PermissionOverwrite(
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        embed_links=True,
+                        manage_channels=True,
+                    )
+                panel_channel = await guild.create_text_channel(
+                    "🎫・فتح-تذكرة",
+                    category=category,
+                    overwrites=overwrites,
+                    topic="REX • افتح تذكرة خاصة للتواصل مع فريق الدعم.",
+                    reason="إنشاء قناة لوحة تذاكر REX العامة",
+                )
+                self.bot.logger.info(
+                    "Created REX public ticket panel channel guild=%s channel=%s",
+                    guild.id, panel_channel.id,
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.exception(
+                    "Could not create REX public ticket panel channel in guild %s",
+                    guild.id,
+                )
+                return False
+
+        # Make the panel visible and read-only, without exposing private ticket rooms.
+        try:
+            await panel_channel.set_permissions(
+                guild.default_role,
+                view_channel=True,
+                read_message_history=True,
+                send_messages=False,
+                reason="قناة عامة لفتح تذاكر REX، والكتابة عبر القائمة فقط",
+            )
+            if bot_member is not None:
+                await panel_channel.set_permissions(
+                    bot_member,
+                    view_channel=True,
+                    read_message_history=True,
+                    send_messages=True,
+                    embed_links=True,
+                    manage_messages=True,
+                    reason="السماح لبوت REX بإدارة لوحة التذاكر",
+                )
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.exception(
+                "Could not set public ticket panel permissions in guild %s channel %s",
+                guild.id, panel_channel.id,
+            )
+            return False
+
+        embed = discord.Embed(
+            title="✦ REX | مركز الدعم والتذاكر",
+            description=(
+                "مرحباً بك في مركز الدعم الرسمي.\\n"
+                "اضغط على القائمة بالأسفل واختر نوع الطلب، ثم اكتب بريدك الإلكتروني "
+                "أو اسمك داخل اللعبة واشرح المشكلة.\\n\\n"
+                "🔒 بعد الإرسال تُفتح لك غرفة خاصة لا يراها إلا أنت وفريق الدعم."
+            ),
+            colour=discord.Colour(0x8B5CF6),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(
+            name="01 • اختر نوع الطلب",
+            value="🚨 بلاغ لاعب  •  🧰 مشكلة تقنية  •  ⚖️ اعتراض على حظر",
+            inline=False,
+        )
+        embed.add_field(
+            name="02 • أدخل بياناتك",
+            value="📧 البريد الإلكتروني أو اسم اللعبة\\n📝 وصف المشكلة بالتفصيل",
+            inline=False,
+        )
+        embed.add_field(
+            name="03 • تابع طلبك",
+            value="ينبّه REX مالك السيرفر والإدارة والمشرفين عند فتح التذكرة.",
+            inline=False,
+        )
+        embed.set_footer(text="REX SUPPORT • PRIVATE • PREMIUM SUPPORT")
+
+        panel_message = None
+        message_id = int(rex_config.get("ticket_panel_message_id", 0) or 0)
+        if message_id:
+            try:
+                panel_message = await panel_channel.fetch_message(message_id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
+                panel_message = None
+
+        if panel_message is None:
+            try:
+                async for candidate in panel_channel.history(limit=50):
+                    if bot_member is not None and candidate.author.id != bot_member.id:
+                        continue
+                    if any(
+                        item.title and (
+                            "مركز الدعم والتذاكر" in item.title
+                            or "مركز التذاكر" in item.title
+                            or "REX SUPPORT" in item.title
+                        )
+                        for item in candidate.embeds
+                    ):
+                        panel_message = candidate
+                        break
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.warning(
+                    "Could not scan the old REX ticket panel in guild %s",
+                    guild.id,
+                )
+
+        try:
+            if panel_message is not None:
+                await panel_message.edit(
+                    content=None,
+                    embed=embed,
+                    view=TicketPanelView(self.bot),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            else:
+                panel_message = await panel_channel.send(
+                    embed=embed,
+                    view=TicketPanelView(self.bot),
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+        except (discord.Forbidden, discord.HTTPException):
+            self.bot.logger.exception(
+                "Could not publish REX ticket panel in guild %s channel %s",
+                guild.id, panel_channel.id,
+            )
+            return False
+
+        rex_config["ticket_panel_channel_id"] = panel_channel.id
+        rex_config["ticket_panel_message_id"] = panel_message.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", rex_config)
+        self.bot.logger.info(
+            "REX public ticket panel ready guild=%s channel=%s message=%s",
+            guild.id, panel_channel.id, panel_message.id,
+        )
+        return True
+
+'''
+anchor = "    @commands.Cog.listener()\\n    async def on_ready(self):"
+if "_ensure_rex_public_ticket_panel" not in source:
+    if source.count(anchor) != 1:
+        raise RuntimeError("Could not find unique GameCommunityCog on_ready listener")
+    source = source.replace(anchor, method + anchor, 1)
+
+startup_anchor = '''            if config:
+                try:
+                    await self.ensure_join_language_spaces(guild, config)
+'''
+startup_replacement = '''            if config:
+                try:
+                    await self._ensure_rex_public_ticket_panel(guild, config)
+                except Exception:
+                    self.bot.logger.exception(
+                        "Could not auto-create the REX ticket entry channel in guild %s",
+                        guild.id,
+                    )
+                try:
+                    await self.ensure_join_language_spaces(guild, config)
+'''
+if "auto-create the REX ticket entry channel" not in source:
+    if source.count(startup_anchor) != 1:
+        raise RuntimeError("Could not find unique REX startup channel initialization block")
+    source = source.replace(startup_anchor, startup_replacement, 1)
+
+join_listener = r'''
+    @commands.Cog.listener()
+    async def on_guild_join(self, guild: discord.Guild):
+        try:
+            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+            if isinstance(config, dict) and config:
+                await self._ensure_rex_public_ticket_panel(guild, config)
+        except Exception:
+            self.bot.logger.exception(
+                "Could not create the REX ticket panel after joining guild %s",
+                guild.id,
+            )
+
+'''
+if "Could not create the REX ticket panel after joining guild" not in source:
+    source = source.replace(
+        "    @commands.Cog.listener()\\n    async def on_member_join(self, member: discord.Member):",
+        join_listener + "    @commands.Cog.listener()\\n    async def on_member_join(self, member: discord.Member):",
+        1,
+    )
+
+path.write_text(source, encoding="utf-8")
+print("Added automatic visible REX ticket entry channel and persistent public panel without images.")
