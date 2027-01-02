@@ -155,8 +155,42 @@ if "async def rex_activate_command" not in source:
             return False
         return True
 
-    async def cog_app_command_check(self, interaction: discord.Interaction) -> bool:
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return await self._rex_global_app_command_check(interaction)
+
+    async def _rex_global_prefix_command_check(self, ctx) -> bool:
+        guild = getattr(ctx, "guild", None)
+        if self._rex_is_home_guild(guild):
+            return True
+        try:
+            await ctx.send(
+                "مساعد REX مخصص لسيرفر واحد فقط، والأوامر معطلة هنا.",
+                delete_after=10,
+            )
+        except Exception:
+            pass
+        return False
+
+    async def cog_app_command_error(
+        self, interaction: discord.Interaction, error: app_commands.AppCommandError
+    ) -> None:
+        guild = interaction.guild
+        command_name = getattr(interaction.command, "qualified_name", "unknown")
+        if self._rex_is_home_guild(guild):
+            await self._rex_guardian_log(
+                guild,
+                "⚠️ خطأ في أمر مساعد REX",
+                f"الأمر: {command_name}\nنوع الخطأ: {type(error).__name__}\nالتفاصيل: {str(error)[:1800]}",
+                0xD94B55,
+            )
+        response = "تعذر تنفيذ الأمر. سجّلت الخطأ ليتمكن مالك السيرفر من مراجعته."
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(response, ephemeral=True)
+            else:
+                await interaction.response.send_message(response, ephemeral=True)
+        except discord.HTTPException:
+            pass
 
     async def _rex_guardian_log(
         self, guild: discord.Guild, title: str, description: str,
@@ -601,6 +635,24 @@ if "async def rex_activate_command" not in source:
     if source.count(anchor) != 1:
         raise RuntimeError("Could not find the REX on_ready insertion point")
     source = source.replace(anchor, guardian + "\n" + anchor, 1)
+
+    # Apply the one-server lock to prefix commands too, not only slash commands.
+    cog_load_marker = "    async def cog_load(self):\n"
+    if source.count(cog_load_marker) != 1:
+        raise RuntimeError("Could not find GameCommunityCog.cog_load")
+    cog_load_inject = (
+        cog_load_marker
+        + "        self.bot.add_check(self._rex_global_prefix_command_check)\n"
+    )
+    source = source.replace(cog_load_marker, cog_load_inject, 1)
+    unload_marker = "    async def cog_unload(self):\n"
+    if source.count(unload_marker) != 1:
+        raise RuntimeError("Could not find GameCommunityCog.cog_unload")
+    source = source.replace(
+        unload_marker,
+        unload_marker + "        self.bot.remove_check(self._rex_global_prefix_command_check)\n",
+        1,
+    )
 
     # Rename the bot's per-server presence and attach a global command guard.
     source = source.replace(
