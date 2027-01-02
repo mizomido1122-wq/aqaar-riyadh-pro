@@ -448,7 +448,6 @@ replace_once(
                         created = await guild.create_stage_channel(
                             channel_name,
                             category=category,
-                            topic="مجلس مجتمع TOPCRAFT",
                             reason="إنشاء روم Stage لمجتمع TOPCRAFT",
                         )
                     else:
