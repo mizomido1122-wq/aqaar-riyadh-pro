@@ -195,7 +195,7 @@ def _orbs_watch_set_fingerprint(user_id: str, fingerprint: str) -> None:
             )
             return
         await interaction.response.send_message(
-            "🔔 تم تشغيل التنبيهات الخاصة بك. سأراقب تحديث صفحات Discord الرسمية المتعلقة بالمتجر وOrbs، وأرسل لك رسالة خاصة عند رصد تحديث جديد.",
+            "🔔 تم تشغيل التنبيهات الخاصة بك. سأفحص صفحات المساعدة العامة للمتجر وOrbs كل ساعة، وأرسل لك رسالة خاصة إذا تغيرت.",
             ephemeral=interaction.guild is not None,
         )
 
@@ -317,7 +317,7 @@ def _orbs_watch_set_fingerprint(user_id: str, fingerprint: str) -> None:
                 raise
             except Exception:
                 self.bot.logger.exception("Orbs official update watcher failed")
-            await asyncio.sleep(6 * 60 * 60)
+            await asyncio.sleep(60 * 60)
 
 '''
     on_ready_anchor = "    @commands.Cog.listener()\n    async def on_ready(self):\n"
