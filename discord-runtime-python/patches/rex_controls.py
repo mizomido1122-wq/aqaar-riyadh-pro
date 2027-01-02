@@ -209,17 +209,42 @@ async def ensure_rex_status_channel(bot, guild):
             reason="REX server status channel",
         )
     try:
-        await channel.set_permissions(
-            guild.default_role, view_channel=True, read_message_history=True,
-            send_messages=False, send_messages_in_threads=False,
-            reason="REX status channel is read-only",
-        )
-        if guild.me is not None:
+        public_permissions = channel.permissions_for(guild.default_role)
+        if public_permissions.view_channel:
             await channel.set_permissions(
-                guild.me, view_channel=True, read_message_history=True,
-                send_messages=True, embed_links=True, attach_files=True,
-                reason="REX status bot publishing",
+                guild.default_role, view_channel=False, read_message_history=False,
+                send_messages=False, send_messages_in_threads=False,
+                reason="REX Minecraft status is private to server staff",
             )
+        staff_words = ("admin", "administrator", "مدير", "إدارة", "ادارة", "مشرف", "moderator", "mod", "staff", "support", "دعم")
+        for role in guild.roles:
+            if role == guild.default_role or role.is_bot_managed():
+                continue
+            perms = role.permissions
+            named_staff = any(word in role.name.casefold() for word in staff_words)
+            if not (perms.administrator or perms.manage_guild or perms.manage_channels or perms.moderate_members or named_staff):
+                continue
+            if not channel.permissions_for(role).view_channel:
+                await channel.set_permissions(
+                    role, view_channel=True, read_message_history=True,
+                    send_messages=False,
+                    reason="Private Minecraft status visibility for administrators",
+                )
+        owner = guild.get_member(guild.owner_id)
+        if owner is not None and not channel.permissions_for(owner).view_channel:
+            await channel.set_permissions(
+                owner, view_channel=True, read_message_history=True,
+                send_messages=False,
+                reason="Private Minecraft status visibility for server owner",
+            )
+        if guild.me is not None:
+            bot_permissions = channel.permissions_for(guild.me)
+            if not (bot_permissions.view_channel and bot_permissions.send_messages and bot_permissions.embed_links):
+                await channel.set_permissions(
+                    guild.me, view_channel=True, read_message_history=True,
+                    send_messages=True, embed_links=True, attach_files=True,
+                    reason="REX Minecraft status bot publishing",
+                )
     except (discord.Forbidden, discord.HTTPException):
         bot.logger.exception("Could not secure REX status channel %s", channel.id)
     channels["server_status"] = channel.id
@@ -248,10 +273,8 @@ async def ensure_rex_status_emoji(guild):
 
 async def update_rex_server_status(bot, guild, active, details=""):
     channel = await ensure_rex_status_channel(bot, guild)
-    emoji = await ensure_rex_status_emoji(guild)
-    indicator = f"<a:rex_status_ok:{emoji.id}>" if emoji is not None and emoji.animated else "✅"
-    if not active:
-        indicator = "⛔"
+    # Keep the status panel text-only; no generated/custom images are used.
+    indicator = "🟢" if active else "🔴"
     description = f"**{'السيرفر شغال' if active else 'السيرفر متوقف'}**"
     if details.strip():
         description += f"\n{details.strip()[:500]}"
@@ -291,16 +314,7 @@ async def update_rex_server_status(bot, guild, active, details=""):
         )
     except (discord.Forbidden, discord.HTTPException):
         pass
-    try:
-        await bot.change_presence(
-            status=discord.Status.online if active else discord.Status.dnd,
-            activity=discord.Activity(
-                type=discord.ActivityType.watching,
-                name="السيرفر شغال" if active else "السيرفر متوقف",
-            ),
-        )
-    except discord.HTTPException:
-        bot.logger.warning("Could not update REX bot presence")
+
     return message
 
 
@@ -607,29 +621,43 @@ class RexStatusPanelView(discord.ui.View):
         super().__init__(timeout=None)
         self.bot = bot
 
-    async def _change(self, interaction, active):
+    @discord.ui.button(
+        label="فحص Minecraft الآن",
+        emoji="🔎",
+        style=discord.ButtonStyle.primary,
+        custom_id="rex:status:minecraft_check",
+    )
+    async def check_minecraft(self, interaction, button):
         if not await RexAdminPanelView(self.bot)._authorized(interaction):
-            return await interaction.response.send_message("تغيير الحالة للإدارة فقط.", ephemeral=True)
+            return await interaction.response.send_message(
+                "حالة Minecraft خاصة بمالك السيرفر والإدارة والمشرفين فقط.",
+                ephemeral=True,
+            )
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            await update_rex_server_status(
-                self.bot, interaction.guild, active, "تم تحديث الحالة من لوحة REX."
-            )
-            await interaction.followup.send("✅ تم تحديث حالة السيرفر وظهور البوت.", ephemeral=True)
+            result = await rex_check_minecraft_status(self.bot, interaction.guild)
+            if result is None:
+                await interaction.followup.send(
+                    "لم يتم إعداد عنوان سيرفر Minecraft بعد. افتح لوحة الإدارة واضغط «إعداد حالة Minecraft».",
+                    ephemeral=True,
+                )
+            elif result["online"]:
+                stats = result["result"]
+                await interaction.followup.send(
+                    f"🟢 السيرفر شغال • اللاعبون {stats['players_online']}/{stats['players_max']} • الاستجابة {stats['latency_ms']} ms.",
+                    ephemeral=True,
+                )
+            else:
+                await interaction.followup.send(
+                    "🔴 السيرفر لا يرد حالياً. سيستمر REX في الفحص التلقائي.",
+                    ephemeral=True,
+                )
         except Exception as exc:
-            self.bot.logger.exception("REX status button failed")
-            await interaction.followup.send(f"تعذر تحديث الحالة: {str(exc)[:150]}", ephemeral=True)
-
-    @discord.ui.button(label="شغال", emoji="✅", style=discord.ButtonStyle.success,
-                       custom_id="rex:status:online")
-    async def online(self, interaction, button):
-        await self._change(interaction, True)
-
-    @discord.ui.button(label="متوقف", emoji="⛔", style=discord.ButtonStyle.danger,
-                       custom_id="rex:status:offline")
-    async def offline(self, interaction, button):
-        await self._change(interaction, False)
-
+            self.bot.logger.exception("REX Minecraft manual check failed")
+            await interaction.followup.send(
+                f"تعذر فحص Minecraft: {str(exc)[:160]}",
+                ephemeral=True,
+            )
 
 class RexExtraToolsView(discord.ui.View):
     def __init__(self, bot):
@@ -664,7 +692,7 @@ class RexExtraToolsView(discord.ui.View):
     async def status(self, interaction, button):
         if not await self._allowed(interaction):
             return await interaction.response.send_message("تغيير الحالة للإدارة فقط.", ephemeral=True)
-        await interaction.response.send_modal(RexStatusModal(self.bot))
+        await interaction.response.send_modal(RexMinecraftMonitorModal(self.bot))
 
     @discord.ui.button(label="توليد 3 إيموجيات", emoji="🎨", style=discord.ButtonStyle.success, row=1)
     async def emoji_pack(self, interaction, button):
@@ -791,14 +819,38 @@ welcome_page_marker = '    @discord.ui.button(label="صفحة إعداد الت�
 admin_pos = s.find(welcome_page_marker)
 if admin_pos < 0:
     raise RuntimeError("REX welcome settings button is missing")
-admin_button = r'''    @discord.ui.button(label="أدوات المجتمع", emoji="🧰", style=discord.ButtonStyle.primary,
+admin_button = r'''    @discord.ui.button(
+        label="كتابة خبر",
+        style=discord.ButtonStyle.success,
+        emoji="📝",
+        custom_id="rex:admin:write_news",
+        row=0,
+    )
+    async def open_news_writer(self, interaction, button):
+        if not await self._authorized(interaction):
+            return await interaction.response.send_message("نشر الأخبار للإدارة فقط.", ephemeral=True)
+        await interaction.response.send_modal(RexNewsPostModal(self.bot))
+
+    @discord.ui.button(
+        label="إعداد حالة Minecraft",
+        style=discord.ButtonStyle.primary,
+        emoji="⛏️",
+        custom_id="rex:admin:minecraft_monitor",
+        row=1,
+    )
+    async def open_minecraft_monitor(self, interaction, button):
+        if not await self._authorized(interaction):
+            return await interaction.response.send_message("حالة Minecraft خاصة بالإدارة فقط.", ephemeral=True)
+        await interaction.response.send_modal(RexMinecraftMonitorModal(self.bot))
+
+    @discord.ui.button(label="أدوات المجتمع", emoji="🧰", style=discord.ButtonStyle.primary,
                        custom_id="rex:admin:extra_tools", row=3)
     async def open_extra_tools(self, interaction, button):
         if not await self._authorized(interaction):
             return await interaction.response.send_message("هذه الأدوات للإدارة فقط.", ephemeral=True)
         embed = discord.Embed(
             title="🧰 أدوات مجتمع REX",
-            description="إنشاء روم الأخبار للقراءة فقط، كتابة خبر، تحديث حالة السيرفر، وتوليد إيموجيات مخصصة.",
+            description="إدارة الأخبار، مراقبة Minecraft، وتوليد إيموجيات مخصصة.",
             colour=discord.Colour(0x7652D6),
         )
         await interaction.response.send_message(
