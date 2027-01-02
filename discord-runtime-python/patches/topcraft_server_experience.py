@@ -734,10 +734,21 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
         hub_config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
         rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
         config = {}
+        hub_channels = (
+            dict(hub_config.get("channels", {}))
+            if isinstance(hub_config, dict) and isinstance(hub_config.get("channels"), dict)
+            else {}
+        )
+        rex_channels = (
+            dict(rex_config.get("channels", {}))
+            if isinstance(rex_config, dict) and isinstance(rex_config.get("channels"), dict)
+            else {}
+        )
         if isinstance(hub_config, dict):
             config.update(hub_config)
         if isinstance(rex_config, dict):
             config.update(rex_config)
+        config["channels"] = {**hub_channels, **rex_channels}
         if not config.get("levels_enabled", True):
             return
         channels = config.get("channels", {}) if isinstance(config.get("channels"), dict) else {}
