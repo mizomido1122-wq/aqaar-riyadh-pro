@@ -588,9 +588,13 @@ if "async def rex_activate_command" not in source:
                     ephemeral=True,
                 )
                 return False
-            if home_id is not None and home_id != guild.id:
+            if (
+                home_id is not None
+                and home_id != guild.id
+                and interaction.user.id != guild.owner_id
+            ):
                 await interaction.response.send_message(
-                    "مساعد REX مربوط بسيرفر آخر بالفعل. لم أغيّر الارتباط.",
+                    "نقل ارتباط مساعد REX من سيرفر آخر متاح لمالك هذا السيرفر فقط. شغّل الأمر من سيرفرك الذي تملكه.",
                     ephemeral=True,
                 )
                 return False
@@ -754,9 +758,13 @@ if "async def rex_activate_command" not in source:
         if guild is None or not await self._rex_owner_only(interaction):
             return
         current_home = self._rex_home_guild_id()
-        if current_home is not None and current_home != guild.id:
+        if (
+            current_home is not None
+            and current_home != guild.id
+            and interaction.user.id != guild.owner_id
+        ):
             await interaction.response.send_message(
-                "مساعد REX مربوط بسيرفر آخر بالفعل. لم أغيّر الارتباط.",
+                "نقل ارتباط مساعد REX يحتاج مالك السيرفر الجديد. لم أغيّر الارتباط.",
                 ephemeral=True,
             )
             return
