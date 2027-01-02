@@ -643,35 +643,35 @@ if "async def rex_activate_command" not in source:
     cog_load_inject = (
         cog_load_marker
         + "        self.bot.add_check(self._rex_global_prefix_command_check)\n"
-        + "        if not hasattr(self, '_rex_original_dispatch'):\\n"
-        + "            self._rex_original_dispatch = self.bot.dispatch\\n"
-        + "            original_dispatch = self._rex_original_dispatch\\n"
-        + "            scoped_events = {'message', 'message_edit', 'message_delete', 'raw_message_delete', 'raw_message_edit', 'member_join', 'member_remove', 'member_update', 'member_ban', 'member_unban', 'guild_channel_create', 'guild_channel_update', 'guild_channel_delete', 'guild_role_create', 'guild_role_update', 'guild_role_delete', 'guild_update', 'voice_state_update', 'reaction_add', 'reaction_remove', 'raw_reaction_add', 'raw_reaction_remove', 'thread_create', 'thread_update', 'thread_delete', 'guild_scheduled_event_create', 'guild_scheduled_event_update', 'guild_scheduled_event_delete'}\\n"
-        + "            def rex_scoped_dispatch(event, *args, **kwargs):\\n"
-        + "                if event in scoped_events and args:\\n"
-        + "                    candidate = args[0]\\n"
-        + "                    event_guild = candidate if isinstance(candidate, discord.Guild) else getattr(candidate, 'guild', None)\\n"
-        + "                    event_guild_id = getattr(candidate, 'guild_id', None)\\n"
-        + "                    home_id = self._rex_home_guild_id()\\n"
-        + "                    if event_guild is not None and (home_id is None or event_guild.id != home_id):\\n"
-        + "                        return\\n"
-        + "                    if event_guild is None and event_guild_id is not None and (home_id is None or int(event_guild_id) != home_id):\\n"
-        + "                        return\\n"
-        + "                    if event_guild is None and event_guild_id is None and event in {'message', 'message_edit', 'message_delete'}:\\n"
-        + "                        return\\n"
-        + "                return original_dispatch(event, *args, **kwargs)\\n"
-        + "            self.bot.dispatch = rex_scoped_dispatch\\n"
+        + "        if not hasattr(self, '_rex_original_dispatch'):\n"
+        + "            self._rex_original_dispatch = self.bot.dispatch\n"
+        + "            original_dispatch = self._rex_original_dispatch\n"
+        + "            scoped_events = {'message', 'message_edit', 'message_delete', 'raw_message_delete', 'raw_message_edit', 'member_join', 'member_remove', 'member_update', 'member_ban', 'member_unban', 'guild_channel_create', 'guild_channel_update', 'guild_channel_delete', 'guild_role_create', 'guild_role_update', 'guild_role_delete', 'guild_update', 'voice_state_update', 'reaction_add', 'reaction_remove', 'raw_reaction_add', 'raw_reaction_remove', 'thread_create', 'thread_update', 'thread_delete', 'guild_scheduled_event_create', 'guild_scheduled_event_update', 'guild_scheduled_event_delete'}\n"
+        + "            def rex_scoped_dispatch(event, *args, **kwargs):\n"
+        + "                if event in scoped_events and args:\n"
+        + "                    candidate = args[0]\n"
+        + "                    event_guild = candidate if isinstance(candidate, discord.Guild) else getattr(candidate, 'guild', None)\n"
+        + "                    event_guild_id = getattr(candidate, 'guild_id', None)\n"
+        + "                    home_id = self._rex_home_guild_id()\n"
+        + "                    if event_guild is not None and (home_id is None or event_guild.id != home_id):\n"
+        + "                        return\n"
+        + "                    if event_guild is None and event_guild_id is not None and (home_id is None or int(event_guild_id) != home_id):\n"
+        + "                        return\n"
+        + "                    if event_guild is None and event_guild_id is None and event in {'message', 'message_edit', 'message_delete'}:\n"
+        + "                        return\n"
+        + "                return original_dispatch(event, *args, **kwargs)\n"
+        + "            self.bot.dispatch = rex_scoped_dispatch\n"
     )
     source = source.replace(cog_load_marker, cog_load_inject, 1)
-    unload_marker = "    async def cog_unload(self):\\n"
+    unload_marker = "    async def cog_unload(self):\n"
     if source.count(unload_marker) != 1:
         raise RuntimeError("Could not find GameCommunityCog.cog_unload")
     unload_code = (
         unload_marker
-        + "        self.bot.remove_check(self._rex_global_prefix_command_check)\\n"
-        + "        if hasattr(self, '_rex_original_dispatch'):\\n"
-        + "            self.bot.dispatch = self._rex_original_dispatch\\n"
-        + "            del self._rex_original_dispatch\\n"
+        + "        self.bot.remove_check(self._rex_global_prefix_command_check)\n"
+        + "        if hasattr(self, '_rex_original_dispatch'):\n"
+        + "            self.bot.dispatch = self._rex_original_dispatch\n"
+        + "            del self._rex_original_dispatch\n"
     )
     source = source.replace(unload_marker, unload_code, 1)
 
