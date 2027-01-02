@@ -391,6 +391,26 @@ class TopCraftPrayerTimesView(discord.ui.View):
         await interaction.response.send_modal(TopCraftPrayerModal(self.bot))
 
 
+class TopCraftServerReviewView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="تقييم تجربتك",
+        emoji="⭐",
+        style=discord.ButtonStyle.primary,
+        custom_id="topcraft:server:review",
+    )
+    async def open_review(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.guild is None:
+            await interaction.response.send_message("استخدم الزر داخل السيرفر.", ephemeral=True)
+            return
+        await interaction.response.send_modal(
+            TopCraftTicketRatingModal(self.bot, interaction.guild.id)
+        )
+
+
 class TopCraftScamReportModal(discord.ui.Modal, title="بلاغ عن احتيال"):
     details = discord.ui.TextInput(
         label="وصف الاحتيال أو الرابط المشبوه",
@@ -688,6 +708,7 @@ replace_once(
         self.bot.add_view(TopCraftScamReportView(self.bot))
         self.bot.add_view(TopCraftMusicView(self.bot))
         self.bot.add_view(TopCraftQuranRequestView(self.bot))
+        self.bot.add_view(TopCraftServerReviewView(self.bot))
 ''',
     "persistent channel views",
 )
@@ -740,6 +761,10 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
 
         panel_specs = [
             ("rules", "rules", "📜 قوانين TOP_CRAFT", "قبل المشاركة: احترم الجميع، امنع الغش والتهكير والسبام، لا تعلن دون إذن، لا تنشر روابط مجهولة أو بيانات شخصية، والتزم بتوجيهات الإدارة. اضغط الموافقة بعد القراءة.", TopCraftRulesView(self.bot), True),
+            ("announcements", "announcements", "📢 إعلانات TOP_CRAFT", "الإدارة تنشر هنا إعلانات الفعاليات والصيانة والمسابقات. زر النشر مخصص لمالك السيرفر والإدارة.", TopCraftAdminPostView(self.bot, "announcements"), True),
+            ("server_info", "server_info", "ℹ️ معلومات السيرفر", "روابط وقواعد ومعلومات مجتمع TOP_CRAFT. اتبع التعليمات الرسمية ولا تنشر روابط غير معتمدة.", None, True),
+            ("server_reviews", "server_reviews", "⭐ تقييمات TOP_CRAFT", "شارك تجربتك مع السيرفر بطريقة محترمة وواضحة. استخدم الزر لإرسال تقييمك للإدارة.", TopCraftServerReviewView(self.bot), False),
+
             ("bug_report", "bug_report", "🛠️ مركز البلاغات", "واجهت مشكلة أو تحتاج مساعدة؟ افتح تذكرة خاصة، ولا تضع معلوماتك الشخصية في القنوات العامة.", TopCraftBugReportView(self.bot), True),
             ("quests", "quests", "📜 المهام والتحديات", "تابع مهام المجتمع، وافتح مهام Discord الرسمية. بعد تنفيذ المهمة بنفسك سجّلها عبر /orbs.", TopCraftQuestView(self.bot), True),
             ("downloads", "downloads", "📥 تحميل Minecraft", "استخدم رابط Minecraft الرسمي للتحميل، واختر النسخة المناسبة لجهازك.", TopCraftDownloadsView(), True),
@@ -769,6 +794,7 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
             "suggestions", "updates", "admin_news", "prayer_times", "roles",
             "ayat_control",
         }
+        panel_published = 0
         for panel_key, channel_key, title, description, panel_view, read_only in panel_specs:
             channel_id = int(channel_ids.get(channel_key, 0) or 0)
             channel = guild.get_channel(channel_id) if channel_id else None
@@ -821,8 +847,16 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
                 config[setting_key] = panel_message.id
+                panel_published += 1
+                try:
+                    if not panel_message.pinned:
+                        await panel_message.pin(reason="TOP_CRAFT room system panel")
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
             except discord.HTTPException as exc:
                 problems.append(f"تعذر إنشاء لوحة #{channel.name}: {str(exc)[:80]}")
+
+        config["room_systems_count"] = panel_published
 
         # Media channels get light slow mode and AFK voice is registered without changing an existing choice.
         media_slow_modes = {"memes": 10, "tkk_tok": 15, "photo_main": 10, "photo": 10}
