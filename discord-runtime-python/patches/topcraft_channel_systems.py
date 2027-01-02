@@ -657,7 +657,7 @@ media_method = '''    async def _handle_topcraft_media_reactions(self, message: 
 
 '''
 replace_once(
-    "    async def _handle_ticket_auto_reply(self, message: discord.Message) -> None:\\n",
+    "    async def _handle_ticket_auto_reply(self, message: discord.Message) -> None:\n",
     media_method + "    async def _handle_ticket_auto_reply(self, message: discord.Message) -> None:\\n",
     "media room feedback handler",
 )
