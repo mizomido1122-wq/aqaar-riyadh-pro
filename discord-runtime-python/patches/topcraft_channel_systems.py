@@ -527,11 +527,14 @@ support_role_anchor = '''        if support_role is not None:
 '''
 role_provision = '''        member_role = guild.get_role(int(config.get("member_role_id", 0) or 0))
         if member_role is None:
-            member_role = discord.utils.get(guild.roles, name="عضو")
+            member_role = (
+                discord.utils.get(guild.roles, name=ROLE_NAMES["member"])
+                or discord.utils.get(guild.roles, name="عضو")
+            )
         if member_role is None and bot_member.guild_permissions.manage_roles:
             try:
                 member_role = await guild.create_role(
-                    name="عضو",
+                    name=ROLE_NAMES["member"],
                     permissions=discord.Permissions.none(),
                     hoist=False,
                     mentionable=False,
@@ -543,6 +546,11 @@ role_provision = '''        member_role = guild.get_role(int(config.get("member_
             config["member_role_id"] = member_role.id
 
         topcraft_role_names = {
+            "java": "☕・Java", "bedrock": "🧱・Bedrock", "builder": "🏗️・Builder",
+            "pvp": "⚔️・PvP", "survival": "🌲・Survival", "creative": "🎨・Creative",
+            "mobile": "📱・Mobile", "pc": "🖥️・PC", "console": "🎮・Console",
+        }
+        topcraft_role_aliases = {
             "java": "Java", "bedrock": "Bedrock", "builder": "Builder",
             "pvp": "PvP", "survival": "Survival", "creative": "Creative",
             "mobile": "Mobile", "pc": "PC", "console": "Console",
@@ -552,7 +560,15 @@ role_provision = '''        member_role = guild.get_role(int(config.get("member_
             for role_key, role_name in topcraft_role_names.items():
                 role = guild.get_role(int(topcraft_role_ids.get(role_key, 0) or 0))
                 if role is None:
-                    role = discord.utils.get(guild.roles, name=role_name)
+                    role = (
+                        discord.utils.get(guild.roles, name=role_name)
+                        or discord.utils.get(guild.roles, name=topcraft_role_aliases[role_key])
+                    )
+                if role is not None and role.name != role_name:
+                    try:
+                        await role.edit(name=role_name, reason="توحيد شكل رتب TOP_CRAFT")
+                    except (discord.Forbidden, discord.HTTPException):
+                        pass
                 if role is None:
                     try:
                         role = await guild.create_role(
