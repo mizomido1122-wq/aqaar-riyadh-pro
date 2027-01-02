@@ -4410,9 +4410,7 @@ class GameCommunityCog(commands.Cog):
                         previous_message.author.id == self.bot.user.id
                         and any(embed.title == "🎉 أهلاً بك في REX" for embed in previous_message.embeds)
                     ):
-                        await previous_message.delete(
-                            reason="REX welcome panel moved by the server owner"
-                        )
+                        await previous_message.delete()
                 except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                     pass
             message_id = 0
