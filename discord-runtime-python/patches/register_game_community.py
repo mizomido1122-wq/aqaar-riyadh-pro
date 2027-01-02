@@ -309,7 +309,6 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                     }
                     for command_name in (
                         "minecraft-setup", "minecraft-post", "minecraft-poster",
-                        "font-channels",
                         "delete_channels", "onboarding_minecraft",
                     ):
                         command = self.tree.get_command(command_name)
@@ -343,6 +342,62 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
             except Exception:
                 self.logger.exception(
                     "Could not register Minecraft hub commands globally; will retry after restart"
+                )
+
+        # Register /font-channels explicitly and report its actual Discord API result.
+        if not getattr(self, "_aqar_font_channels_command_sync_initialized", False):
+            try:
+                application_id = getattr(self, "application_id", None)
+                if not application_id and self.user is not None:
+                    application_id = self.user.id
+                command = self.tree.get_command("font-channels")
+                if not application_id or command is None:
+                    self.logger.warning(
+                        "Could not find /font-channels in the command tree"
+                    )
+                else:
+                    get_route = Route(
+                        "GET",
+                        "/applications/{application_id}/commands",
+                        application_id=application_id,
+                    )
+                    remote_commands = await self.http.request(get_route)
+                    if not isinstance(remote_commands, list):
+                        raise RuntimeError("Discord returned an invalid global command list")
+                    remote = next(
+                        (
+                            item for item in remote_commands
+                            if isinstance(item, dict)
+                            and item.get("name") == "font-channels"
+                        ),
+                        None,
+                    )
+                    payload = command.to_dict(self.tree)
+                    if remote and remote.get("id"):
+                        patch_route = Route(
+                            "PATCH",
+                            "/applications/{application_id}/commands/{command_id}",
+                            application_id=application_id,
+                            command_id=str(remote["id"]),
+                        )
+                        await self.http.request(patch_route, json=payload)
+                        self.logger.info(
+                            "Updated global application command /font-channels"
+                        )
+                    else:
+                        post_route = Route(
+                            "POST",
+                            "/applications/{application_id}/commands",
+                            application_id=application_id,
+                        )
+                        await self.http.request(post_route, json=payload)
+                        self.logger.info(
+                            "Registered new global application command /font-channels"
+                        )
+                    self._aqar_font_channels_command_sync_initialized = True
+            except Exception:
+                self.logger.exception(
+                    "Could not register /font-channels globally; will retry after restart"
                 )
 """
 
