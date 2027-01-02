@@ -432,6 +432,36 @@ class TopCraftScamReportModal(discord.ui.Modal, title="بلاغ عن احتيا�
         if guild is None:
             await interaction.response.send_message("أرسل البلاغ من داخل السيرفر.", ephemeral=True)
             return
+        admin_panel = globals().get("RexAdminPanelView")
+        cog = self.bot.get_cog("GameCommunityCog")
+        if (
+            admin_panel is not None
+            and cog is not None
+            and await admin_panel(self.bot)._authorized(interaction)
+        ):
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            try:
+                started = await cog._start_rex_quran_player(guild)
+                if started:
+                    await interaction.followup.send(
+                        "✅ دخل مساعد REX غرفة القرآن وبدأ تشغيل التلاوة.",
+                        ephemeral=True,
+                    )
+                else:
+                    await interaction.followup.send(
+                        "لم أجد غرفة صوتية باسم القرآن الكريم. أنشئ غرفة القرآن من لوحة REX أولاً.",
+                        ephemeral=True,
+                    )
+            except Exception as exc:
+                self.bot.logger.exception(
+                    "REX admin Quran start request failed in guild %s", guild.id
+                )
+                await interaction.followup.send(
+                    f"تعذر بدء التلاوة: {str(exc)[:160]}",
+                    ephemeral=True,
+                )
+            return
+
         config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
         channels = config.get("channels", {}) if isinstance(config, dict) else {}
         target_id = int(channels.get("admin_news", 0) or 0)
