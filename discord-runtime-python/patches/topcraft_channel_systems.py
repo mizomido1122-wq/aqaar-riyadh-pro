@@ -529,6 +529,7 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
             ("levels", "levels", "🏆 نظام المستويات", "اكسب XP من المشاركة في الدردشة والقنوات المسموح بها. افتح اللوحة لمعرفة مستواك وترتيبك.", TopCraftLevelsView(self.bot), True),
             ("chat_english", "chat_english", "🇬🇧 English Chat", "Use this room for English conversations. Be respectful and keep messages on topic.", None, False),
             ("warning", "warning", "🚨 التنبيهات", "اقرأ التنبيهات والتزم بالقوانين. للإبلاغ عن مخالفة أو رابط مشبوه افتح تذكرة خاصة.", TopCraftBugReportView(self.bot), True),
+            ("scams", "scams", "🕵️ بلاغات الاحتيال", "لا تفتح الروابط المشبوهة. استخدم الزر لفتح بلاغ خاص لفريق الدعم.", TopCraftBugReportView(self.bot), True),
             ("suggestions", "suggestions", "💡 الاقتراحات", "أرسل فكرتك من الزر. تظهر الاقتراحات هنا للتصويت 👍 أو 👎.", TopCraftSuggestionsView(self.bot), True),
             ("updates", "updates", "📝 تحديثات TOP_CRAFT", "الإدارة تنشر هنا التحديثات الرسمية. زر النشر مخصص لمالك السيرفر والإدارة.", TopCraftAdminPostView(self.bot, "updates"), True),
             ("admin_news", "admin_news", "📰 أخبار الإدارة", "إعلانات وإشعارات الإدارة. النشر متاح لمالك السيرفر والإدارة فقط.", TopCraftAdminPostView(self.bot, "admin_news"), True),
@@ -541,7 +542,7 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
         ]
 
         read_only_keys = {
-            "rules", "bug_report", "quests", "downloads", "levels", "warning",
+            "rules", "bug_report", "quests", "downloads", "levels", "warning", "scams",
             "suggestions", "updates", "admin_news", "prayer_times", "roles",
             "ayat_control",
         }
