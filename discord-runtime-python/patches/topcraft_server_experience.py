@@ -724,7 +724,7 @@ replace_once(
     "level cooldown state",
 )
 
-level_handler = '''    async def _handle_topcraft_levels(self, message: discord.Message) -> None:
+level_handler = r'''    async def _handle_topcraft_levels(self, message: discord.Message) -> None:
         guild = message.guild
         member = message.author
         if guild is None or not isinstance(member, discord.Member) or member.bot:
