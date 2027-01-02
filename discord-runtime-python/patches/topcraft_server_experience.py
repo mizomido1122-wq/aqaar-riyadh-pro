@@ -455,6 +455,59 @@ replace_once(
     "stage creation",
 )
 
+# Reuse and move an existing channel instead of creating a duplicate when it is in another category.
+replace_once(
+'''                if not isinstance(existing, expected_class) or existing.category_id != category.id:
+                    candidates = (
+                        category.stage_channels if channel_type == "stage"
+                        else category.voice_channels if channel_type == "voice"
+                        else category.text_channels
+                    )
+                    existing = discord.utils.get(candidates, name=channel_name)
+
+                if existing is not None:
+                    channels_reused += 1
+                    channel_ids[key] = existing.id
+                    continue
+''',
+'''                if not isinstance(existing, expected_class):
+                    candidates = (
+                        category.stage_channels if channel_type == "stage"
+                        else category.voice_channels if channel_type == "voice"
+                        else category.text_channels
+                    )
+                    existing = discord.utils.find(
+                        lambda item: item.name == channel_name
+                        or _topcraft_style_channel_name(item.name) == channel_name,
+                        candidates,
+                    )
+
+                if existing is not None:
+                    changes = {}
+                    if existing.category_id != category.id:
+                        changes["category"] = category
+                    if existing.name != channel_name:
+                        changes["name"] = channel_name
+                    if isinstance(existing, discord.TextChannel) and topic:
+                        if existing.topic != topic[:1024]:
+                            changes["topic"] = topic[:1024]
+                    if changes:
+                        try:
+                            await existing.edit(
+                                **changes,
+                                reason="إعادة تنظيم روم موجود ضمن قالب TOP_CRAFT دون حذفه",
+                            )
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            problems.append(
+                                f"تعذر نقل أو تنسيق #{channel_name}: {str(exc)[:100]}"
+                            )
+                    channels_reused += 1
+                    channel_ids[key] = existing.id
+                    continue
+''',
+    "reuse and move existing channels",
+)
+
 # Match the ticket menu and labels from the supplied screenshots.
 old_reasons = '''TICKET_REASONS = [
     discord.SelectOption(label="بلاغ على لاعب", value="player_report", emoji="🚨", description="غش أو تخريب أو إساءة"),
