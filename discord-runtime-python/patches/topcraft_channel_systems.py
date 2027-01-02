@@ -391,6 +391,129 @@ class TopCraftPrayerTimesView(discord.ui.View):
         await interaction.response.send_modal(TopCraftPrayerModal(self.bot))
 
 
+class TopCraftScamReportModal(discord.ui.Modal, title="بلاغ عن احتيال"):
+    details = discord.ui.TextInput(
+        label="وصف الاحتيال أو الرابط المشبوه",
+        style=discord.TextStyle.paragraph,
+        max_length=1200,
+    )
+    evidence = discord.ui.TextInput(
+        label="رابط أو اسم الحساب (اختياري)",
+        required=False,
+        max_length=300,
+    )
+
+    def __init__(self, bot):
+        super().__init__(timeout=300)
+        self.bot = bot
+
+    async def on_submit(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("أرسل البلاغ من داخل السيرفر.", ephemeral=True)
+            return
+        config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
+        channels = config.get("channels", {}) if isinstance(config, dict) else {}
+        target_id = int(channels.get("admin_news", 0) or 0)
+        target = guild.get_channel(target_id) if target_id else None
+        if not isinstance(target, discord.TextChannel):
+            await interaction.response.send_message("سجل الإدارة غير جاهز حالياً.", ephemeral=True)
+            return
+        embed = discord.Embed(
+            title="🚨 بلاغ احتيال أو رابط مشبوه",
+            description=str(self.details.value).strip()[:1200],
+            colour=discord.Colour(0xD94B55),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(
+            name="المبلّغ",
+            value=f"{interaction.user} • {interaction.user.id}",
+            inline=False,
+        )
+        evidence = str(self.evidence.value).strip()
+        if evidence:
+            embed.add_field(name="الرابط أو الحساب", value=evidence, inline=False)
+        embed.set_footer(text="TOP_CRAFT ANTI-SCAM REPORT")
+        try:
+            await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            await interaction.response.send_message("تعذر إرسال البلاغ إلى الإدارة.", ephemeral=True)
+            return
+        await interaction.response.send_message("✅ تم إرسال البلاغ إلى فريق الإدارة.", ephemeral=True)
+
+
+class TopCraftScamReportView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="الإبلاغ عن احتيال",
+        emoji="🚨",
+        style=discord.ButtonStyle.danger,
+        custom_id="topcraft:scams:report",
+    )
+    async def open_scam_report(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(TopCraftScamReportModal(self.bot))
+
+
+class TopCraftMusicView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="عرض أوامر الموسيقى",
+        emoji="🎵",
+        style=discord.ButtonStyle.primary,
+        custom_id="topcraft:music:commands",
+    )
+    async def show_music_commands(self, interaction: discord.Interaction, button: discord.ui.Button):
+        commands = self.bot.tree.get_commands()
+        keys = ("play", "music", "queue", "skip", "pause", "resume", "stop", "join", "leave")
+        names = sorted({"/" + command.name for command in commands if any(key in command.name.lower() for key in keys)})
+        description = (
+            "الأوامر المسجلة حالياً:\n" + " • ".join(names)
+            if names
+            else "لا توجد أوامر موسيقى مسجلة في هذه النسخة حالياً. استخدم لوحة المساعدة لمعرفة الخدمات المتاحة."
+        )
+        await interaction.response.send_message(description, ephemeral=True)
+
+
+class TopCraftQuranRequestView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="طلب تشغيل التلاوة",
+        emoji="🕌",
+        style=discord.ButtonStyle.success,
+        custom_id="topcraft:quran:request",
+    )
+    async def request_recitation(self, interaction: discord.Interaction, button: discord.ui.Button):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("استخدم الزر داخل السيرفر.", ephemeral=True)
+            return
+        config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
+        channels = config.get("channels", {}) if isinstance(config, dict) else {}
+        target_id = int(channels.get("admin_news", 0) or 0)
+        target = guild.get_channel(target_id) if target_id else None
+        if isinstance(target, discord.TextChannel):
+            embed = discord.Embed(
+                title="🕌 طلب تشغيل تلاوة",
+                description=f"طلب {interaction.user.mention} تشغيل التلاوة في غرفة القرآن الصوتية.",
+                colour=discord.Colour(0x176B5B),
+                timestamp=discord.utils.utcnow(),
+            )
+            embed.set_footer(text=f"TOP_CRAFT QURAN REQUEST • {interaction.user.id}")
+            await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await interaction.response.send_message("✅ تم إرسال طلبك للإدارة.", ephemeral=True)
+        else:
+            await interaction.response.send_message("قناة الإدارة غير جاهزة حالياً.", ephemeral=True)
+
+
 '''
 
 replace_once(
