@@ -476,7 +476,7 @@ replace_once(
 ''',
 '''                if "البداية والتعريف" in item.name
                 or "START HERE" in item.name.upper()
-                or "آيات" in item.name
+                or item.name == _topcraft_style_channel_name("Admin")
 ''',
     "adhkar category match",
 )
@@ -536,14 +536,14 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
             ("prayer_times", "prayer_times", "🕌 موعد الصلاة", "يمكن للإدارة تحديث جدول مواقيت الصلاة من الزر. هذا جدول يدوي وليس جلباً تلقائياً للمواقيت.", TopCraftPrayerTimesView(self.bot), True),
             ("game", "game", "🎮 البحث عن لاعبين", "أنشئ طلباً للبحث عن فريق وحدد نسختك ونوع اللعب الذي تفضله.", TopCraftGameView(), False),
             ("roles", "roles", "🎭 رتب اللاعبين", "اختر نسخة Minecraft وجهازك واهتماماتك لتظهر للأعضاء الآخرين.", TopCraftRoleSelectView(self.bot), True),
-            ("music_panel", "music_panel", "🎵 نظام الموسيقى", "ادخل إحدى الغرف الصوتية، ثم استخدم أوامر الموسيقى الظاهرة في /help. اجعل طلبات التشغيل في هذا الروم فقط.", None, True),
+            ("music_panel", "music_panel", "🎵 نظام الموسيقى", "ادخل إحدى الغرف الصوتية، ثم استخدم أوامر الموسيقى الظاهرة في /help. اجعل طلبات التشغيل في هذا الروم فقط.", None, False),
             ("ayat_control", "ayat_control", "📦 لوحة آيات", "قسم القرآن والأذكار. قناة الأذكار تنشر محتوى من حصن المسلم عند نجاح الاتصال بالمصدر.", None, True),
         ]
 
         read_only_keys = {
             "rules", "bug_report", "quests", "downloads", "levels", "warning",
             "suggestions", "updates", "admin_news", "prayer_times", "roles",
-            "music_panel", "ayat_control",
+            "ayat_control",
         }
         for panel_key, channel_key, title, description, panel_view, read_only in panel_specs:
             channel_id = int(channel_ids.get(channel_key, 0) or 0)
