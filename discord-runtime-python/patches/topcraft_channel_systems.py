@@ -486,17 +486,6 @@ replace_once(
     "adhkar category match",
 )
 replace_once(
-'''            channel = discord.utils.get(category.text_channels, name="الأذكار")
-''',
-'''            channel = (
-                discord.utils.get(category.text_channels, name="الأذكار")
-                or discord.utils.get(category.text_channels, name="أذكار")
-            )
-''',
-    "adhkar room match",
-)
-
-replace_once(
 '''        self.bot.add_view(TopCraftApplicationView(self.bot))
 ''',
 '''        self.bot.add_view(TopCraftApplicationView(self.bot))
