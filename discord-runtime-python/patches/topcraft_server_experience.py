@@ -239,8 +239,8 @@ class TopCraftTicketRatingModal(discord.ui.Modal, title="تقييم خدمة TOP
             embed = discord.Embed(
                 title="⭐ تقييم تذكرة TOPCRAFT",
                 description=(
-                    f"العضو: {interaction.user.mention}\\n"
-                    f"التقييم: {'⭐' * score} ({score}/5)\\n"
+                    f"العضو: {interaction.user.mention}\n"
+                    f"التقييم: {'⭐' * score} ({score}/5)\n"
                     f"الملاحظة: {str(self.comment.value).strip() or 'بدون ملاحظة'}"
                 ),
                 colour=discord.Colour(0xD4A64A),
@@ -641,6 +641,18 @@ ticket_setup_block = '''        support_category = discord.utils.get(
                 )
 
 '''
+ticket_setup_block += '''        rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(rex_config, dict):
+            rex_config = {}
+        for setting_key in (
+            "welcome_channel_id", "ticket_category_id",
+            "mod_log_channel_id", "support_role_id",
+        ):
+            if config.get(setting_key) is not None:
+                rex_config[setting_key] = config[setting_key]
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", rex_config)
+
+'''
 replace_once(ticket_setup_anchor, ticket_setup_block + ticket_setup_anchor, "TOPCRAFT ticket panel")
 
 replace_once(
@@ -919,6 +931,24 @@ replace_once(
                     ephemeral=True,
 ''',
     "TOPCRAFT ticket rating after attached transcript",
+)
+
+replace_once(
+'''            welcome_text = (
+                f"👋 يا هلا {member.mention}!\\\\n"
+                f"💜 نورت سيرفر **{server_display_name}**.\\\\n"
+                "🎮 نتمنى لك وقتًا ممتعًا!\\\\n\\\\n"
+                f"🏆 أنت العضو رقم **{member_number}**."
+            )
+''',
+'''            welcome_text = (
+                f"👋 يا هلا {member.mention}!\\n"
+                f"💜 نورت سيرفر **{server_display_name}**.\\n"
+                "🎮 نتمنى لك وقتًا ممتعًا!\\n\\n"
+                f"🏆 أنت العضو رقم **{member_number}**."
+            )
+''',
+    "TOPCRAFT welcome line breaks",
 )
 
 path.write_text(source, encoding="utf-8")
