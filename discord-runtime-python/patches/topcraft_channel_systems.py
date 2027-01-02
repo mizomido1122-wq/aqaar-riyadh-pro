@@ -441,6 +441,11 @@ class TopCraftScamReportModal(discord.ui.Modal, title="بلاغ عن احتيا�
         ):
             await interaction.response.defer(ephemeral=True, thinking=True)
             try:
+                hub = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
+                hub = dict(hub) if isinstance(hub, dict) else {}
+                hub["quran_autoplay_enabled"] = True
+                await self.bot.db.set_setting(guild.id, "minecraft_hub_config", hub)
+
                 started = await cog._start_rex_quran_player(guild)
                 if started:
                     await interaction.followup.send(
