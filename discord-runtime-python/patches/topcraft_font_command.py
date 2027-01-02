@@ -629,10 +629,16 @@ if "async def rex_activate_command" not in source:
             return
 '''
     source = source[:ready_index] + ready_prefix + source[ready_index:]
-    source = source.replace(
-        ready_marker,
-        ready_marker + "            if guild.id != home_guild_id:\n                continue\n",
-        1,
+    ready_loop_index = source.find(
+        ready_marker, source.index("    async def on_ready(self):")
+    )
+    if ready_loop_index < 0:
+        raise RuntimeError("Could not find the on_ready guild loop for the REX scope lock")
+    scoped_loop = ready_marker + "            if guild.id != home_guild_id:\\n                continue\\n"
+    source = (
+        source[:ready_loop_index]
+        + scoped_loop
+        + source[ready_loop_index + len(ready_marker):]
     )
 
     # Stop REX listeners from acting in any guild outside the persistent lock.
