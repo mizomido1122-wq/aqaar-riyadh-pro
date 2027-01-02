@@ -301,7 +301,7 @@ startup_block = (
     "            try:\n"
     "                await self._start_rex_quran_player(guild)\n"
     "            except Exception:\n"
-    "                self.bot.logger.exception(\\"Could not restore REX Quran playback in guild %s\\", guild.id)\n"
+    "                self.bot.logger.exception('Could not restore REX Quran playback in guild %s', guild.id)\n"
 )
 if "REX Quran auto-start scan: all guilds" not in s:
     insert_at = loop_pos + len(loop_anchor)
