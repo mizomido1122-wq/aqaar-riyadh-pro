@@ -707,7 +707,7 @@ if "async def rex_activate_command" not in source:
     )
     if ready_loop_index < 0:
         raise RuntimeError("Could not find the on_ready guild loop for the REX scope lock")
-    scoped_loop = ready_marker + "            if guild.id != home_guild_id:\\n                continue\\n"
+    scoped_loop = ready_marker + "            if guild.id != home_guild_id:\n                continue\n"
     source = (
         source[:ready_loop_index]
         + scoped_loop
