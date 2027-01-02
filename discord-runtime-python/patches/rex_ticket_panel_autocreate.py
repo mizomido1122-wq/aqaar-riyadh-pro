@@ -220,33 +220,21 @@ method = r'''
         return True
 
 '''
-anchor = "    @commands.Cog.listener()\n    async def on_ready(self):"
-if "_ensure_rex_public_ticket_panel" not in source:
-    if source.count(anchor) != 1:
-        raise RuntimeError("Could not find unique GameCommunityCog on_ready listener")
-    source = source.replace(anchor, method + anchor, 1)
-
-startup_anchor = '''            if config:
-                try:
-                    await self.ensure_join_language_spaces(guild, config)
-'''
-startup_replacement = '''            if config:
-                try:
+insert_anchor = "    async def cog_load(self):\n"
+listeners = r'''
+    @commands.Cog.listener("on_ready")
+    async def _rex_ticket_panel_ready_listener(self):
+        for guild in list(self.bot.guilds):
+            try:
+                config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+                if isinstance(config, dict) and config:
                     await self._ensure_rex_public_ticket_panel(guild, config)
-                except Exception:
-                    self.bot.logger.exception(
-                        "Could not auto-create the REX ticket entry channel in guild %s",
-                        guild.id,
-                    )
-                try:
-                    await self.ensure_join_language_spaces(guild, config)
-'''
-if "auto-create the REX ticket entry channel" not in source:
-    if source.count(startup_anchor) != 1:
-        raise RuntimeError("Could not find unique REX startup channel initialization block")
-    source = source.replace(startup_anchor, startup_replacement, 1)
+            except Exception:
+                self.bot.logger.exception(
+                    "Could not auto-create the REX ticket panel in guild %s",
+                    guild.id,
+                )
 
-join_listener = r'''
     @commands.Cog.listener()
     async def on_guild_join(self, guild: discord.Guild):
         try:
@@ -260,10 +248,12 @@ join_listener = r'''
             )
 
 '''
-if "Could not create the REX ticket panel after joining guild" not in source:
+if "_rex_ticket_panel_ready_listener" not in source:
+    if source.count(insert_anchor) != 1:
+        raise RuntimeError("Could not find unique GameCommunityCog cog_load method")
     source = source.replace(
-        "    @commands.Cog.listener()\n    async def on_member_join(self, member: discord.Member):",
-        join_listener + "    @commands.Cog.listener()\n    async def on_member_join(self, member: discord.Member):",
+        insert_anchor,
+        method + listeners + insert_anchor,
         1,
     )
 
