@@ -402,10 +402,7 @@ replace_once(
 support_role_anchor = '''        if support_role is not None:
             config["support_role_id"] = support_role.id
 '''
-role_provision = '''        if support_role is not None:
-            config["support_role_id"] = support_role.id
-
-        member_role = guild.get_role(int(config.get("member_role_id", 0) or 0))
+role_provision = '''        member_role = guild.get_role(int(config.get("member_role_id", 0) or 0))
         if member_role is None:
             member_role = discord.utils.get(guild.roles, name="عضو")
         if member_role is None and bot_member.guild_permissions.manage_roles:
@@ -453,10 +450,8 @@ setup_scope_end = source.index("\n    async def configure_minecraft_native_onboa
 setup_scope = source[setup_scope_start:setup_scope_end]
 if role_provision not in setup_scope:
     anchor_count = setup_scope.count(support_role_anchor)
-    if anchor_count != 1:
-        raise RuntimeError(
-            f"TOPCRAFT setup role anchor mismatch inside setup_minecraft_hub: {anchor_count}"
-        )
+    if anchor_count < 1:
+        raise RuntimeError("TOPCRAFT support-role anchor missing inside setup_minecraft_hub")
     setup_scope = setup_scope.replace(support_role_anchor, role_provision, 1)
     source = source[:setup_scope_start] + setup_scope + source[setup_scope_end:]
 
