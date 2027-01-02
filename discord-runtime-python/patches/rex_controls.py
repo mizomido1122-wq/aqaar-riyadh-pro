@@ -304,6 +304,244 @@ async def update_rex_server_status(bot, guild, active, details=""):
     return message
 
 
+def _rex_minecraft_probe_sync(host: str, port: int, edition: str):
+    from mcstatus import JavaServer, BedrockServer
+
+    if edition == "bedrock":
+        server = BedrockServer(host, port, timeout=5)
+    else:
+        server = JavaServer(host, port, timeout=5)
+
+    status = server.status()
+    players = getattr(status, "players", None)
+    online = int(getattr(players, "online", 0) or 0)
+    maximum = int(getattr(players, "max", 0) or 0)
+    latency = round(float(getattr(status, "latency", 0) or 0))
+    version = ""
+    if edition == "java":
+        version_data = getattr(status, "version", None)
+        version = str(getattr(version_data, "name", "") or "")
+    motd = getattr(status, "motd", None)
+    motd_text = str(getattr(motd, "to_plain", lambda: motd)() if motd is not None else "")
+    return {
+        "online": True,
+        "players_online": online,
+        "players_max": maximum,
+        "latency_ms": latency,
+        "version": version[:90],
+        "motd": motd_text[:160],
+    }
+
+
+async def rex_check_minecraft_status(bot, guild):
+    rex = await bot.db.get_setting(guild.id, "rex_setup_config", {})
+    rex = dict(rex) if isinstance(rex, dict) else {}
+    monitor = rex.get("minecraft_monitor", {})
+    monitor = dict(monitor) if isinstance(monitor, dict) else {}
+    if not monitor.get("enabled"):
+        return None
+
+    host = str(monitor.get("host", "")).strip()
+    port = int(monitor.get("port", 25565) or 25565)
+    edition = str(monitor.get("edition", "java")).casefold()
+    if not host or edition not in {"java", "bedrock"}:
+        return None
+
+    result = None
+    error_text = ""
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(_rex_minecraft_probe_sync, host, port, edition),
+            timeout=9,
+        )
+        online = True
+    except Exception as exc:
+        online = False
+        error_text = str(exc)[:180]
+
+    previous = monitor.get("last_state")
+    previous_state = previous if isinstance(previous, bool) else None
+    now = discord.utils.utcnow()
+    monitor["last_state"] = online
+    monitor["last_checked_at"] = now.isoformat()
+    monitor["last_error"] = error_text
+    if result:
+        monitor["players_online"] = result["players_online"]
+        monitor["players_max"] = result["players_max"]
+        monitor["latency_ms"] = result["latency_ms"]
+        monitor["version"] = result["version"]
+        monitor["motd"] = result["motd"]
+    rex["minecraft_monitor"] = monitor
+    await bot.db.set_setting(guild.id, "rex_setup_config", rex)
+
+    details = (
+        f"العنوان: {host}:{port}\n"
+        f"الإصدار: {'Bedrock' if edition == 'bedrock' else 'Java'}\n"
+        + (
+            f"اللاعبون: {result['players_online']}/{result['players_max']}\n"
+            f"زمن الاستجابة: {result['latency_ms']} ms\n"
+            + (f"نسخة اللعبة: {result['version']}\n" if result["version"] else "")
+            if result else
+            f"سبب عدم الاتصال: {error_text or 'لم يصل رد من السيرفر'}"
+        )
+    )
+
+    # Keep the technical status private in the administrator-only status room.
+    if previous_state is None or previous_state != online:
+        try:
+            await update_rex_server_status(
+                bot,
+                guild,
+                online,
+                details,
+            )
+        except Exception:
+            bot.logger.exception(
+                "Could not update private Minecraft status for guild %s", guild.id
+            )
+
+    # Public news is sent only when Minecraft changes to online.
+    if online and previous_state is not True and monitor.get("announce_online", True):
+        try:
+            news = await ensure_rex_news_channel(bot, guild)
+            embed = discord.Embed(
+                title="🟢 سيرفر Minecraft متاح الآن",
+                description=(
+                    f"عاد السيرفر للعمل ويمكنكم الدخول الآن.\n"
+                    f"**الإصدار:** {'Bedrock' if edition == 'bedrock' else 'Java'}\n"
+                    f"**اللاعبون:** {result['players_online']}/{result['players_max']}"
+                ),
+                colour=discord.Colour(0x35B777),
+                timestamp=now,
+            )
+            embed.set_footer(text="REX • Minecraft Status")
+            await news.send(
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except Exception:
+            bot.logger.exception(
+                "Could not publish Minecraft online news for guild %s", guild.id
+            )
+
+    return {"online": online, "details": details, "result": result, "error": error_text}
+
+
+class RexMinecraftMonitorModal(discord.ui.Modal, title="إعداد مراقبة سيرفر Minecraft"):
+    host = discord.ui.TextInput(
+        label="عنوان السيرفر (IP أو Domain)",
+        placeholder="play.example.net",
+        max_length=180,
+    )
+    port = discord.ui.TextInput(
+        label="Port",
+        placeholder="25565 Java أو 19132 Bedrock",
+        default="25565",
+        max_length=5,
+    )
+    edition = discord.ui.TextInput(
+        label="الإصدار: Java أو Bedrock",
+        placeholder="Java",
+        default="Java",
+        max_length=10,
+    )
+    interval = discord.ui.TextInput(
+        label="الفحص كل كم دقيقة؟ (1 إلى 30)",
+        placeholder="2",
+        default="2",
+        max_length=2,
+    )
+
+    def __init__(self, bot):
+        super().__init__(timeout=300)
+        self.bot = bot
+
+    async def on_submit(self, interaction):
+        if not await RexAdminPanelView(self.bot)._authorized(interaction):
+            return await interaction.response.send_message(
+                "إعداد مراقبة Minecraft مخصص لمالك السيرفر والإدارة والمشرفين فقط.",
+                ephemeral=True,
+            )
+        guild = interaction.guild
+        if guild is None:
+            return await interaction.response.send_message(
+                "استخدم هذا الخيار من داخل السيرفر.", ephemeral=True
+            )
+
+        host = str(self.host.value).strip()
+        if not host or any(char.isspace() for char in host) or "/" in host:
+            return await interaction.response.send_message(
+                "اكتب IP أو Domain صحيحاً بدون مسافات أو رابط URL.",
+                ephemeral=True,
+            )
+        try:
+            port = int(str(self.port.value).strip())
+            minutes = int(str(self.interval.value).strip())
+        except ValueError:
+            return await interaction.response.send_message(
+                "المنفذ ووقت الفحص يجب أن يكونا أرقاماً.", ephemeral=True
+            )
+        if not 1 <= port <= 65535 or not 1 <= minutes <= 30:
+            return await interaction.response.send_message(
+                "المنفذ من 1 إلى 65535، ووقت الفحص من دقيقة إلى 30 دقيقة.",
+                ephemeral=True,
+            )
+        edition_value = str(self.edition.value).strip().casefold()
+        if edition_value in {"java", "جافا"}:
+            edition_value = "java"
+            if port == 25565:
+                pass
+        elif edition_value in {"bedrock", "بدروك", "بيدروك"}:
+            edition_value = "bedrock"
+        else:
+            return await interaction.response.send_message(
+                "اكتب Java أو Bedrock في خانة الإصدار.", ephemeral=True
+            )
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        rex = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        rex = dict(rex) if isinstance(rex, dict) else {}
+        old = rex.get("minecraft_monitor", {})
+        old = dict(old) if isinstance(old, dict) else {}
+        rex["minecraft_monitor"] = {
+            **old,
+            "enabled": True,
+            "host": host,
+            "port": port,
+            "edition": edition_value,
+            "interval_minutes": minutes,
+            "announce_online": True,
+        }
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", rex)
+
+        try:
+            state = await rex_check_minecraft_status(self.bot, guild)
+            if state is None:
+                raise RuntimeError("تعذر تشغيل فحص Minecraft.")
+            result = state["result"]
+            if state["online"]:
+                summary = (
+                    f"🟢 **السيرفر شغال**\n"
+                    f"اللاعبون: {result['players_online']}/{result['players_max']}\n"
+                    f"زمن الاستجابة: {result['latency_ms']} ms\n"
+                    "سيُنشر خبر في قناة الأخبار عند عودة السيرفر للعمل بعد توقفه."
+                )
+            else:
+                summary = (
+                    "🔴 **السيرفر لا يرد حالياً**\n"
+                    "تم حفظ الإعدادات، وسيعيد REX الفحص تلقائياً."
+                )
+            await interaction.followup.send(summary, ephemeral=True)
+        except Exception as exc:
+            self.bot.logger.exception(
+                "REX Minecraft monitor initial check failed for guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"تم حفظ الإعدادات، لكن تعذر الفحص الأول: {str(exc)[:170]}",
+                ephemeral=True,
+            )
+
+
 class RexStatusModal(discord.ui.Modal, title="تحديث حالة السيرفر"):
     status = discord.ui.TextInput(label="اكتب: شغال أو متوقف", placeholder="شغال", max_length=24)
     details = discord.ui.TextInput(label="تفاصيل إضافية (اختياري)", style=discord.TextStyle.paragraph,
