@@ -3190,7 +3190,7 @@ class GameCommunityCog(commands.Cog):
         self._adhkar_tasks.clear()
 
 
-        @app_commands.command(
+    @app_commands.command(
         name="orbs",
         description="افتح مهام Discord Orbs وأدر قائمتك وسجّل إنجازاتك",
     )
