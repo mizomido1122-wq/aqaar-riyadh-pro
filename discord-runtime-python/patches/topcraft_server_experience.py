@@ -781,6 +781,35 @@ replace_once(
     "member join config",
 )
 
+# Personalize the Minecraft artwork with the joining member's avatar and name.
+replace_once(
+'''            image_extension = _welcome_image_extension(background)
+''',
+'''            avatar_payload = None
+            try:
+                avatar_payload = await member.display_avatar.read()
+            except (discord.HTTPException, OSError):
+                avatar_payload = None
+            try:
+                welcome_art = await asyncio.to_thread(
+                    make_welcome_art,
+                    member,
+                    avatar_payload,
+                    background,
+                    None,
+                    server_display_name,
+                )
+            except Exception:
+                self.bot.logger.exception(
+                    "Could not build personalized TOPCRAFT welcome art for member %s",
+                    member.id,
+                )
+                welcome_art = background
+            image_extension = _welcome_image_extension(welcome_art)
+''',
+    "personalized welcome image",
+)
+
 # Send the screenshot-style welcome directly to the new member; fall back to #Welcome if DMs are closed.
 replace_once(
 '''                await welcome.send(
@@ -797,7 +826,7 @@ replace_once(
                     await member.send(
                         content=welcome_text,
                         embed=card,
-                        file=discord.File(io.BytesIO(background), filename=image_filename),
+                        file=discord.File(io.BytesIO(welcome_art), filename=image_filename),
                         allowed_mentions=discord.AllowedMentions(
                             users=True, roles=False, everyone=False
                         ),
@@ -808,7 +837,7 @@ replace_once(
                     await welcome.send(
                         content=welcome_text,
                         embed=card,
-                        file=discord.File(io.BytesIO(background), filename=image_filename),
+                        file=discord.File(io.BytesIO(welcome_art), filename=image_filename),
                         allowed_mentions=discord.AllowedMentions(
                             users=True, roles=False, everyone=False
                         ),
