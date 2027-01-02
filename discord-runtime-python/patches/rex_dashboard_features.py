@@ -307,13 +307,11 @@ new_tail=r'''                            embed=card.copy(),
                             member.id,
                         )'''
 s=rep(s,old_tail,new_tail,"DM welcome indentation")
-s=rep(s,
-    '                        await old_message.delete(\\n'
-    '                            reason="Replace old static adhkar board with scheduled photo cards"\\n'
-    '                        )\\n',
-    '                        await old_message.delete()\\n',
-    "PartialMessage delete compatibility",
+pattern = re.compile(
+    r'await old_message\\.delete\\(\\s*reason="Replace old static adhkar board with scheduled photo cards"\\s*\\)'
 )
+s, _ = pattern.subn("await old_message.delete()", s, count=1)
+
 p.write_text(s,encoding="utf-8")
 
 # Automatic prayer-time announcements, using Aladhan Umm al-Qura timings for Riyadh.
