@@ -202,11 +202,34 @@ class RexTicketDetailsModal(discord.ui.Modal):
             None,
         )
         if existing is not None:
-            await interaction.response.send_message(
-                f"عندك تذكرة مفتوحة بالفعل: {existing.mention}\nأكملها أو أغلقها قبل فتح تذكرة جديدة.",
-                ephemeral=True,
+            # Repair a legacy ticket whose private-room overwrite was not saved correctly.
+            try:
+                await existing.set_permissions(
+                    interaction.user,
+                    view_channel=True,
+                    send_messages=True,
+                    read_message_history=True,
+                    attach_files=True,
+                    embed_links=True,
+                    reason="إصلاح صلاحية صاحب التذكرة لرؤية غرفته",
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.exception(
+                    "Could not repair ticket visibility for user %s channel %s",
+                    interaction.user.id, existing.id,
+                )
+            if existing.permissions_for(interaction.user).view_channel:
+                await interaction.response.send_message(
+                    f"عندك تذكرة مفتوحة بالفعل: {existing.mention}\n"
+                    "تم التأكد من صلاحية ظهور الروم لك.",
+                    ephemeral=True,
+                )
+                return
+            self.bot.logger.warning(
+                "Existing REX ticket remains invisible to its owner; creating a replacement "
+                "guild=%s user=%s channel=%s",
+                guild.id, interaction.user.id, existing.id,
             )
-            return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
@@ -267,6 +290,34 @@ class RexTicketDetailsModal(discord.ui.Modal):
                 topic=topic,
                 overwrites=overwrites,
                 reason=f"REX support ticket #{number_text} opened by {interaction.user}",
+            )
+            # Apply the opener's overwrite again after creation. This also repairs
+            # category inheritance edge cases and makes visibility independent of cache.
+            await channel.set_permissions(
+                interaction.user,
+                view_channel=True,
+                send_messages=True,
+                read_message_history=True,
+                attach_files=True,
+                embed_links=True,
+                reason="منح صاحب التذكرة صلاحية رؤية الروم",
+            )
+            opener_can_view = channel.permissions_for(interaction.user).view_channel
+            if not opener_can_view:
+                self.bot.logger.error(
+                    "REX ticket created but opener cannot view it guild=%s user=%s channel=%s",
+                    guild.id, interaction.user.id, channel.id,
+                )
+                await channel.delete(reason="Rollback invisible REX ticket")
+                await interaction.followup.send(
+                    "أنشأت التذكرة لكن Discord لم يمنح حسابك صلاحية رؤية الروم. "
+                    "أبلغ الإدارة بفحص صلاحيات البوت والقسم.",
+                    ephemeral=True,
+                )
+                return
+            self.bot.logger.info(
+                "REX ticket visibility confirmed guild=%s user=%s channel=%s ticket=%s",
+                guild.id, interaction.user.id, channel.id, number_text,
             )
             staff_role_mentions = [role.mention for role in roles]
             staff_user_mentions = [
