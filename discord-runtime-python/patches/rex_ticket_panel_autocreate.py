@@ -31,8 +31,10 @@ method = r'''
             )
         if not isinstance(category, discord.CategoryChannel):
             self.bot.logger.info(
-                "REX ticket panel skipped in guild %s: no REX community category found",
+                "REX ticket panel skipped in guild %s (%r): no REX community category found; categories=%r",
                 guild.id,
+                guild.name,
+                [item.name for item in guild.categories],
             )
             return False
 
@@ -227,8 +229,22 @@ listeners = r'''
         for guild in list(self.bot.guilds):
             try:
                 config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
-                if isinstance(config, dict) and config:
-                    await self._ensure_rex_public_ticket_panel(guild, config)
+                if not isinstance(config, dict):
+                    config = {}
+                hub = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
+                if not isinstance(hub, dict):
+                    hub = {}
+                self.bot.logger.info(
+                    "REX ticket panel scan guild=%s name=%r rex_config=%s hub_enabled=%s categories=%r",
+                    guild.id,
+                    guild.name,
+                    bool(config),
+                    bool(hub.get("enabled")),
+                    [category.name for category in guild.categories],
+                )
+                # Scan every connected guild: older REX setups may have their
+                # category but no rex_setup_config entry yet.
+                await self._ensure_rex_public_ticket_panel(guild, config)
             except Exception:
                 self.bot.logger.exception(
                     "Could not auto-create the REX ticket panel in guild %s",
@@ -239,8 +255,9 @@ listeners = r'''
     async def on_guild_join(self, guild: discord.Guild):
         try:
             config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
-            if isinstance(config, dict) and config:
-                await self._ensure_rex_public_ticket_panel(guild, config)
+            if not isinstance(config, dict):
+                config = {}
+            await self._ensure_rex_public_ticket_panel(guild, config)
         except Exception:
             self.bot.logger.exception(
                 "Could not create the REX ticket panel after joining guild %s",
