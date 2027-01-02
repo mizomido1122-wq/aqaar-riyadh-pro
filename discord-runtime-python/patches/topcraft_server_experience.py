@@ -731,8 +731,14 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
             return
         if not (message.content.strip() or message.attachments):
             return
-        config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
-        if not isinstance(config, dict) or not config.get("levels_enabled", True):
+        hub_config = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
+        rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        config = {}
+        if isinstance(hub_config, dict):
+            config.update(hub_config)
+        if isinstance(rex_config, dict):
+            config.update(rex_config)
+        if not config.get("levels_enabled", True):
             return
         channels = config.get("channels", {}) if isinstance(config.get("channels"), dict) else {}
         try:
@@ -743,22 +749,9 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
             levels_channel_id = 0
         if levels_channel_id and message.channel.id == levels_channel_id:
             return
-        allowed_xp_keys = (
-            "public_chat", "photo", "english_chat", "memes",
-            "tkk_tok", "photo_main", "suggestions", "game",
-        )
-        allowed_xp_ids = {
-            int(channels.get(key, 0) or 0)
-            for key in allowed_xp_keys
-            if int(channels.get(key, 0) or 0) > 0
-        }
-        if allowed_xp_ids and message.channel.id not in allowed_xp_ids:
-            return
-        now = time.monotonic()
-        cooldown_key = (guild.id, member.id)
-        if now - self._level_cooldowns.get(cooldown_key, 0.0) < 60:
-            return
-        self._level_cooldowns[cooldown_key] = now
+        # Every non-empty human message in the REX server earns XP.
+        # Bot messages and empty messages have already been filtered above.
+        # The levels channel itself is excluded so level-up announcements do not farm XP.
 
         progress = await self.bot.db.get_setting(guild.id, "topcraft_level_progress", {})
         if not isinstance(progress, dict):
@@ -799,10 +792,10 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
                     )
 
             level_dm = discord.Embed(
-                title=f"🎉 تهانينا! وصلت للمستوى {level} في سيرفر REX",
+                title=f"🎉 تهانينا! ارتفع مستواك إلى {level} في سيرفر REX",
                 description=(
                     f"مبروك يا **{discord.utils.escape_markdown(member.display_name)}**!\n"
-                    "استمر بالمشاركة والتفاعل، فكل مستوى جديد يفتح لك إنجازاً جديداً."
+                    "كل رسالة مفيدة ترفع خبرتك. استمر بالمشاركة، وسأخبرك هنا عند كل ترقية جديدة."
                 ),
                 colour=discord.Colour(0xD4A64A),
             )
