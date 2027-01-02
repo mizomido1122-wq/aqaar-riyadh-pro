@@ -555,6 +555,7 @@ role_provision = '''        member_role = guild.get_role(int(config.get("member_
             try:
                 member_role = await guild.create_role(
                     name=ROLE_NAMES["member"],
+                    colour=discord.Colour(0x7B65D8),
                     permissions=discord.Permissions.none(),
                     hoist=False,
                     mentionable=False,
@@ -575,6 +576,11 @@ role_provision = '''        member_role = guild.get_role(int(config.get("member_
             "pvp": "PvP", "survival": "Survival", "creative": "Creative",
             "mobile": "Mobile", "pc": "PC", "console": "Console",
         }
+        topcraft_role_colours = {
+            "java": 0xC08A53, "bedrock": 0x55B96B, "builder": 0xD4A64A,
+            "pvp": 0xD94B55, "survival": 0x3BA55D, "creative": 0xA17BEA,
+            "mobile": 0x638EE8, "pc": 0x5865F2, "console": 0xD17A9F,
+        }
         topcraft_role_ids = dict(config.get("topcraft_role_ids", {}))
         if bot_member.guild_permissions.manage_roles:
             for role_key, role_name in topcraft_role_names.items():
@@ -584,15 +590,23 @@ role_provision = '''        member_role = guild.get_role(int(config.get("member_
                         discord.utils.get(guild.roles, name=role_name)
                         or discord.utils.get(guild.roles, name=topcraft_role_aliases[role_key])
                     )
-                if role is not None and role.name != role_name:
+                if role is not None and (
+                    role.name != role_name
+                    or role.colour.value != topcraft_role_colours[role_key]
+                ):
                     try:
-                        await role.edit(name=role_name, reason="توحيد شكل رتب TOP_CRAFT")
+                        await role.edit(
+                            name=role_name,
+                            colour=discord.Colour(topcraft_role_colours[role_key]),
+                            reason="توحيد شكل وألوان رتب TOP_CRAFT",
+                        )
                     except (discord.Forbidden, discord.HTTPException):
                         pass
                 if role is None:
                     try:
                         role = await guild.create_role(
                             name=role_name,
+                            colour=discord.Colour(topcraft_role_colours[role_key]),
                             permissions=discord.Permissions.none(),
                             hoist=False,
                             mentionable=False,
