@@ -108,28 +108,49 @@ method = r'''
                 )
                 return False
 
-        # Make the panel visible and read-only, without exposing private ticket rooms.
+        # Only edit permissions when the actual effective permissions are missing.
+        # Repeating identical PATCH requests can trigger Discord channel-rate limits.
         try:
-            await panel_channel.set_permissions(
-                guild.default_role,
-                view_channel=True,
-                read_message_history=True,
-                send_messages=False,
-                reason="قناة عامة لفتح تذاكر REX، والكتابة عبر القائمة فقط",
-            )
-            if bot_member is not None:
+            public_perms = panel_channel.permissions_for(guild.default_role)
+            if not public_perms.view_channel:
                 await panel_channel.set_permissions(
-                    bot_member,
+                    guild.default_role,
                     view_channel=True,
                     read_message_history=True,
-                    send_messages=True,
-                    embed_links=True,
-                    manage_messages=True,
-                    reason="السماح لبوت REX بإدارة لوحة التذاكر",
+                    send_messages=False,
+                    reason="إظهار لوحة فتح تذاكر REX للأعضاء",
                 )
+            if bot_member is not None:
+                bot_perms = panel_channel.permissions_for(bot_member)
+                if not (
+                    bot_perms.view_channel
+                    and bot_perms.read_message_history
+                    and bot_perms.send_messages
+                    and bot_perms.embed_links
+                ):
+                    await panel_channel.set_permissions(
+                        bot_member,
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=True,
+                        embed_links=True,
+                        manage_messages=True,
+                        reason="إصلاح صلاحيات بوت REX في لوحة التذاكر",
+                    )
+            public_perms = panel_channel.permissions_for(guild.default_role)
+            bot_perms = panel_channel.permissions_for(bot_member) if bot_member else None
+            if not public_perms.view_channel or not bot_perms or not bot_perms.send_messages:
+                self.bot.logger.error(
+                    "REX ticket panel channel permissions incomplete guild=%s channel=%s public_view=%s bot_send=%s",
+                    guild.id,
+                    panel_channel.id,
+                    public_perms.view_channel,
+                    bool(bot_perms and bot_perms.send_messages),
+                )
+                return False
         except (discord.Forbidden, discord.HTTPException):
             self.bot.logger.exception(
-                "Could not set public ticket panel permissions in guild %s channel %s",
+                "Could not repair ticket panel permissions in guild %s channel %s",
                 guild.id, panel_channel.id,
             )
             return False
@@ -193,12 +214,25 @@ method = r'''
 
         try:
             if panel_message is not None:
-                await panel_message.edit(
-                    content=None,
-                    embed=embed,
-                    view=TicketPanelView(self.bot),
-                    allowed_mentions=discord.AllowedMentions.none(),
+                current_embed = panel_message.embeds[0] if panel_message.embeds else None
+                needs_update = (
+                    current_embed is None
+                    or current_embed.title != embed.title
+                    or current_embed.description != embed.description
+                    or current_embed.footer.text != embed.footer.text
                 )
+                if needs_update:
+                    await panel_message.edit(
+                        content=None,
+                        embed=embed,
+                        view=TicketPanelView(self.bot),
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                else:
+                    self.bot.logger.info(
+                        "REX ticket panel already current guild=%s channel=%s message=%s",
+                        guild.id, panel_channel.id, panel_message.id,
+                    )
             else:
                 panel_message = await panel_channel.send(
                     embed=embed,
