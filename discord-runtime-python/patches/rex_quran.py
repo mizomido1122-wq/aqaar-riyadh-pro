@@ -283,6 +283,37 @@ quran_methods = r'''    async def _start_rex_quran_player(self, guild: discord.G
                 )
                 await asyncio.sleep(15)
 
+
+    @commands.Cog.listener("on_ready")
+    async def _rex_quran_ready_listener(self):
+        self.bot.logger.info(
+            "REX Quran startup scan started for %s connected guilds",
+            len(self.bot.guilds),
+        )
+        for guild in list(self.bot.guilds):
+            try:
+                await self._start_rex_quran_player(guild)
+            except Exception:
+                self.bot.logger.exception(
+                    "REX Quran startup scan failed for guild %s", guild.id
+                )
+
+    @commands.Cog.listener()
+    async def on_guild_channel_create(self, channel):
+        if not isinstance(channel, discord.VoiceChannel):
+            return
+        name = channel.name.casefold()
+        if not any(word in name for word in ("القرآن", "القران", "quran")):
+            return
+        await asyncio.sleep(4)
+        try:
+            await self._start_rex_quran_player(channel.guild)
+        except Exception:
+            self.bot.logger.exception(
+                "REX Quran auto-start after voice room creation failed in guild %s",
+                channel.guild.id,
+            )
+
 '''
 on_ready_marker = "    async def on_ready(self):\n"
 if "async def _rex_quran_player_loop" not in s:
