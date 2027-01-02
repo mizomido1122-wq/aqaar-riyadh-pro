@@ -632,6 +632,45 @@ replace_once(
 ''',
     "adhkar category match",
 )
+media_method = '''    async def _handle_topcraft_media_reactions(self, message: discord.Message) -> None:
+        if not message.attachments or message.guild is None:
+            return
+        config = await self.bot.db.get_setting(message.guild.id, "minecraft_hub_config", {})
+        channels = config.get("channels", {}) if isinstance(config, dict) else {}
+        reactions = {
+            "memes": "😂",
+            "tkk_tok": "🔥",
+            "photo_main": "📷",
+            "photo": "📸",
+        }
+        for key, emoji in reactions.items():
+            if int(channels.get(key, 0) or 0) == message.channel.id:
+                try:
+                    await message.add_reaction(emoji)
+                except discord.HTTPException:
+                    self.bot.logger.debug(
+                        "Could not react to TOP_CRAFT media post in channel %s",
+                        message.channel.id,
+                    )
+                return
+
+
+'''
+replace_once(
+    "    async def _handle_ticket_auto_reply(self, message: discord.Message) -> None:\\n",
+    media_method + "    async def _handle_ticket_auto_reply(self, message: discord.Message) -> None:\\n",
+    "media room feedback handler",
+)
+
+replace_once(
+'''        await self._handle_ticket_auto_reply(message)
+''',
+'''        await self._handle_ticket_auto_reply(message)
+        await self._handle_topcraft_media_reactions(message)
+''',
+    "media reaction event hook",
+)
+
 replace_once(
 '''        self.bot.add_view(TopCraftApplicationView(self.bot))
 ''',
@@ -782,6 +821,41 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
                 config[setting_key] = panel_message.id
             except discord.HTTPException as exc:
                 problems.append(f"تعذر إنشاء لوحة #{channel.name}: {str(exc)[:80]}")
+
+        # Media channels get light slow mode and AFK voice is registered without changing an existing choice.
+        media_slow_modes = {"memes": 10, "tkk_tok": 15, "photo_main": 10, "photo": 10}
+        for media_key, delay in media_slow_modes.items():
+            media_channel = guild.get_channel(int(channel_ids.get(media_key, 0) or 0))
+            if isinstance(media_channel, discord.TextChannel):
+                try:
+                    await media_channel.edit(slowmode_delay=delay)
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    problems.append(f"تعذر ضبط سرعة النشر في #{media_channel.name}: {str(exc)[:80]}")
+
+        welcome_channel = guild.get_channel(int(channel_ids.get("welcome", 0) or 0))
+        if guild.system_channel is None and isinstance(welcome_channel, discord.TextChannel):
+            try:
+                await guild.edit(system_channel=welcome_channel, reason="TOP_CRAFT welcome destination")
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        afk_channel = guild.get_channel(int(channel_ids.get("afk", 0) or 0))
+        if guild.afk_channel is None and isinstance(afk_channel, discord.VoiceChannel):
+            try:
+                await guild.edit(
+                    afk_channel=afk_channel,
+                    afk_timeout=300,
+                    reason="TOP_CRAFT AFK voice destination",
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+        for voice_key, limit in (("voice_1", 12), ("voice_2", 12), ("quran", 0)):
+            voice_channel = guild.get_channel(int(channel_ids.get(voice_key, 0) or 0))
+            if isinstance(voice_channel, discord.VoiceChannel):
+                try:
+                    await voice_channel.edit(user_limit=limit)
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
 
         try:
             await self.setup_adhkar_channel(guild)
