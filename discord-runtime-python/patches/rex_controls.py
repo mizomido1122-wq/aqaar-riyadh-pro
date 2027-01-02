@@ -153,15 +153,22 @@ async def ensure_rex_news_channel(bot, guild):
         await channel.set_permissions(
             guild.default_role, view_channel=True, read_message_history=True,
             send_messages=False, send_messages_in_threads=False,
+            create_public_threads=False, create_private_threads=False,
             reason="REX news is read-only for members",
         )
-        for role_key in ("owner_role_id", "admin_role_id"):
-            role = guild.get_role(int(rex.get(role_key, 0) or 0))
-            if role is not None:
+        # News posts are sent by REX only; prevent manual messages and threads.
+        for role in tuple(guild.roles):
+            if role.is_default():
+                continue
+            overwrite = channel.overwrites_for(role)
+            if overwrite.send_messages is True or overwrite.send_messages_in_threads is True:
+                overwrite.send_messages = False
+                overwrite.send_messages_in_threads = False
+                overwrite.create_public_threads = False
+                overwrite.create_private_threads = False
                 await channel.set_permissions(
-                    role, view_channel=True, read_message_history=True,
-                    send_messages=True, send_messages_in_threads=True,
-                    reason="REX news publishing for administrators",
+                    role, overwrite=overwrite,
+                    reason="REX news room is bot-published and read-only",
                 )
         if guild.me is not None:
             await channel.set_permissions(
