@@ -742,6 +742,65 @@ if "async def rex_activate_command" not in source:
                 guarded_ids.add(id(command))
         self._rex_guarded_app_command_ids = guarded_ids
 
+        # Publish the three REX commands only after the cog has loaded them into the tree.
+        if not getattr(self, "_rex_guardian_commands_registered", False):
+            try:
+                application_id = getattr(self.bot, "application_id", None)
+                if not application_id and self.bot.user is not None:
+                    application_id = self.bot.user.id
+                if application_id:
+                    get_route = Route(
+                        "GET",
+                        "/applications/{application_id}/commands",
+                        application_id=application_id,
+                    )
+                    remote_commands = await self.bot.http.request(get_route)
+                    if not isinstance(remote_commands, list):
+                        raise RuntimeError("Discord returned an invalid global command list")
+                    remote_by_name = {
+                        str(item.get("name")): item
+                        for item in remote_commands
+                        if isinstance(item, dict) and item.get("name")
+                    }
+                    for command_name in ("rex-activate", "rex-diagnose", "rex-repair"):
+                        command = self.bot.tree.get_command(command_name)
+                        if command is None:
+                            self.bot.logger.error(
+                                "REX Guardian command missing from the tree: /%s",
+                                command_name,
+                            )
+                            continue
+                        payload = command.to_dict(self.bot.tree)
+                        remote = remote_by_name.get(command_name)
+                        if remote and remote.get("id"):
+                            route = Route(
+                                "PATCH",
+                                "/applications/{application_id}/commands/{command_id}",
+                                application_id=application_id,
+                                command_id=str(remote["id"]),
+                            )
+                            await self.bot.http.request(route, json=payload)
+                            self.bot.logger.info(
+                                "Updated global REX Guardian command /%s",
+                                command_name,
+                            )
+                        else:
+                            route = Route(
+                                "POST",
+                                "/applications/{application_id}/commands",
+                                application_id=application_id,
+                            )
+                            await self.bot.http.request(route, json=payload)
+                            self.bot.logger.info(
+                                "Registered global REX Guardian command /%s",
+                                command_name,
+                            )
+                    self._rex_guardian_commands_registered = True
+            except Exception:
+                self.bot.logger.exception(
+                    "Could not publish REX Guardian commands globally; retrying after restart"
+                )
+
         home_guild_id = self._rex_home_guild_id()
         if home_guild_id is None:
             self.bot.logger.info(
