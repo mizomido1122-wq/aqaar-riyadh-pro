@@ -379,8 +379,26 @@ prayer=r'''    async def _start_rex_prayer_scheduler(self,guild):
 footer='\n\nasync def setup(bot):\n    await bot.add_cog(GameCommunityCog(bot))'
 if footer not in s: raise RuntimeError("GameCommunityCog setup footer missing")
 if "_rex_prayer_scheduler_loop" not in s: s=s.replace(footer,"\n\n"+prayer+footer,1)
-s=rep(s,'        for guild in self.bot.guilds:\n            try:\n                restore_result = await self._restore_previous_server_icon(guild)\n',
-        '        for guild in self.bot.guilds:\n            try:\n                await self._start_rex_prayer_scheduler(guild)\n            except Exception:\n                self.bot.logger.exception("Could not restore REX prayer scheduler for %s",guild.id)\n            try:\n                restore_result = await self._restore_previous_server_icon(guild)\n',"restore prayer scheduler")
+ready_pos=s.find("    async def on_ready(self):")
+if ready_pos < 0:
+    raise RuntimeError("GameCommunityCog on_ready is missing")
+loop_pos=s.find("        for guild in self.bot.guilds:", ready_pos)
+if loop_pos < 0:
+    raise RuntimeError("on_ready guild loop is missing")
+home_guard="            if guild.id != home_guild_id:\\n                continue\\n"
+guard_pos=s.find(home_guard, loop_pos)
+if guard_pos >= 0:
+    insert_at=guard_pos+len(home_guard)
+else:
+    line_end=s.find("\\n", loop_pos)+1
+    insert_at=line_end
+prayer_start="            try:\\n                await self._start_rex_prayer_scheduler(guild)"
+if prayer_start not in s[loop_pos:insert_at+900]:
+    prayer_insert=("            try:\\n"
+                   "                await self._start_rex_prayer_scheduler(guild)\\n"
+                   "            except Exception:\\n"
+                   "                self.bot.logger.exception(\\"Could not restore REX prayer scheduler for %s\\",guild.id)\\n")
+    s=s[:insert_at]+prayer_insert+s[insert_at:]
 s=rep(s,'        self._adhkar_tasks.clear()\n',
         '        self._adhkar_tasks.clear()\n        prayer_tasks=tuple(self._prayer_tasks.values())\n        for task in prayer_tasks: task.cancel()\n        if prayer_tasks: await asyncio.gather(*prayer_tasks,return_exceptions=True)\n        self._prayer_tasks.clear()\n',"cancel prayer scheduler")
 s=rep(s,'        self.bot.add_view(ServerBuildAdminPanelView(self.bot))\n',
