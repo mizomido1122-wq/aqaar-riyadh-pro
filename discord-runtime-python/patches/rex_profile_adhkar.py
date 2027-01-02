@@ -93,7 +93,7 @@ once(
 cog_unload_end = '        self._adhkar_tasks.clear()\n'
 once(
     cog_unload_end,
-    cog_unload_end
+    cog_unload_end +
     '        if self._rex_activity_task is not None and not self._rex_activity_task.done():\n'
     '            self._rex_activity_task.cancel()\n'
     '            await asyncio.gather(self._rex_activity_task, return_exceptions=True)\n'
