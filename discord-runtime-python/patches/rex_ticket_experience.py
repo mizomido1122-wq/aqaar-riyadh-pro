@@ -215,11 +215,15 @@ class RexTicketDetailsModal(discord.ui.Modal):
             )
         except (TypeError, ValueError):
             previous_number = 0
-        current_numbers = [
-            _rex_ticket_number(channel)
-            for channel in category.text_channels
-            if str(channel.topic or "").startswith("rex-ticket:")
-        ]
+        current_numbers = []
+        for ticket_channel in category.text_channels:
+            if not str(ticket_channel.topic or "").startswith("rex-ticket:"):
+                continue
+            number_match = re.search(r"number=(\\d+)", str(ticket_channel.topic or ""))
+            if number_match is None:
+                number_match = re.search(r"ticket-(\\d+)", ticket_channel.name)
+            if number_match is not None:
+                current_numbers.append(int(number_match.group(1)))
         ticket_number = max([previous_number, *current_numbers], default=0) + 1
         await self.bot.db.set_setting(guild.id, "rex_ticket_sequence", ticket_number)
 
