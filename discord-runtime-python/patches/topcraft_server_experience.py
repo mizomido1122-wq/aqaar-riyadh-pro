@@ -172,6 +172,8 @@ def make_topcraft_ticket_banner(size=(1000, 544)) -> bytes:
     out = io.BytesIO()
 
 
+    image.save(out, format="PNG", optimize=True)
+    return out.getvalue()
 class TopCraftApplicationView(discord.ui.View):
     def __init__(self, bot):
         super().__init__(timeout=None)
@@ -269,8 +271,8 @@ class TopCraftTicketRatingView(discord.ui.View):
             TopCraftTicketRatingModal(self.bot, self.guild_id)
         )
 
-    image.save(out, format="PNG", optimize=True)
-    return out.getvalue()
+
+
 '''
 helper_anchor = '''def _welcome_image_extension(payload: bytes) -> str:
     """Return a safe filename extension matching the uploaded welcome image."""
@@ -709,7 +711,7 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
             level, xp, total_xp = 0, 15, 15
         previous_level = level
         while xp >= (100 + level * 50):
-            xp -= 100 + (level - 1) * 50
+            xp -= 100 + level * 50
             level += 1
         progress[user_key] = {
             "level": level,
