@@ -244,7 +244,7 @@ w_button=r'''    @discord.ui.button(label="صفحة إعداد الترحيب",e
 
 '''
 if "rex:admin:welcome_page" not in s: s=rep(s,w_anchor,w_button+w_anchor,"welcome settings button")
-c_anchor='    @discord.ui.button(\n        label="إزالة رومات الإنجليزية",'
+c_anchor='    @discord.ui.button(\n        label="إزالة رومات الإنجليزية",\n        style=discord.ButtonStyle.danger,\n        emoji="🇬🇧",\n        custom_id="rex:admin:remove_english",'
 c_button=r'''    @discord.ui.button(label="إنشاء رومات المجتمع",emoji="🧩",style=discord.ButtonStyle.success,custom_id="rex:admin:community_rooms",row=2)
     async def open_community_rooms(self,interaction,button):
         if not await self._authorized(interaction):
