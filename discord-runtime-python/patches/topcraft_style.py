@@ -13,6 +13,15 @@ def insert_once(anchor: str, block: str, label: str) -> None:
     source = source.replace(anchor, block + anchor, 1)
 
 
+def insert_after_once(anchor: str, block: str, label: str) -> None:
+    global source
+    if block.strip() in source:
+        return
+    if anchor not in source:
+        raise RuntimeError(f"TOPCRAFT patch anchor missing: {label}")
+    source = source.replace(anchor, anchor + block, 1)
+
+
 # Channel names use the same mathematical monospace glyph style as the reference.
 font_map = {}
 for index in range(26):
@@ -137,19 +146,17 @@ class TopCraftApplicationView(discord.ui.View):
 
 '''
 
-insert_once("class GameCommunityCog(commands.Cog):", font_helpers + "\nclass GameCommunityCog(commands.Cog):", "module helpers and ticket views")
+insert_once("class GameCommunityCog(commands.Cog):", font_helpers + "\n", "module helpers and ticket views")
 
 
 # Add runtime state and persistent button view.
-insert_once(
+insert_after_once(
     '        self._adhkar_tasks: dict[int, asyncio.Task] = {}\n',
-    '        self._adhkar_tasks: dict[int, asyncio.Task] = {}\n'
     '        self._level_cooldowns: dict[tuple[int, int], float] = {}\n',
     "level cooldown state",
 )
-insert_once(
+insert_after_once(
     '        self.bot.add_view(TicketPanelView(self.bot))\n',
-    '        self.bot.add_view(TicketPanelView(self.bot))\n'
     '        self.bot.add_view(TopCraftApplicationView(self.bot))\n',
     "persistent TOPCRAFT apply button",
 )
@@ -777,21 +784,19 @@ topcraft_methods = r'''
 
 insert_once(
     '    async def minecraft_setup_command(self, interaction: discord.Interaction):\n',
-    topcraft_methods + '\n    async def minecraft_setup_command(self, interaction: discord.Interaction):\n',
+    topcraft_methods + '\n',
     "TOPCRAFT template and level system methods",
 )
 
 
 # Register both commands after the cog is loaded; preserve existing global commands.
-on_ready_anchor = '    @commands.Cog.listener()\n    async def on_ready(self):\n'
-on_ready_registration = r'''    @commands.Cog.listener()
-    async def on_ready(self):
-        try:
+on_ready_anchor = '    async def on_ready(self):\n'
+on_ready_registration = '''        try:
             await self._publish_topcraft_commands()
         except Exception:
             self.bot.logger.exception("Could not publish TOPCRAFT slash commands")
 '''
-insert_once(
+insert_after_once(
     on_ready_anchor,
     on_ready_registration,
     "TOPCRAFT global command registration",
