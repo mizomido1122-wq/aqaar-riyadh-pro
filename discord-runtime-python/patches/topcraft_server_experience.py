@@ -417,6 +417,34 @@ ticket_setup_block = '''        support_category = discord.utils.get(
             config["levels_channel_id"] = channel_ids["levels"]
         config["levels_enabled"] = True
 
+        # Mirror the read-only announcement channels in the supplied server layout.
+        for readonly_key in ("rules", "welcome", "levels", "updates", "ticket_panel"):
+            readonly_channel = guild.get_channel(int(channel_ids.get(readonly_key, 0) or 0))
+            if isinstance(readonly_channel, discord.TextChannel):
+                try:
+                    await readonly_channel.set_permissions(
+                        guild.default_role,
+                        view_channel=True,
+                        read_message_history=True,
+                        send_messages=False,
+                        reason="قناة إعلانات TOPCRAFT للقراءة فقط",
+                    )
+                    if guild.me is not None:
+                        await readonly_channel.set_permissions(
+                            guild.me,
+                            view_channel=True,
+                            read_message_history=True,
+                            send_messages=True,
+                            attach_files=True,
+                            embed_links=True,
+                            reason="السماح لبوت TOPCRAFT بالنشر في القنوات المقفلة",
+                        )
+                except (discord.Forbidden, discord.HTTPException):
+                    self.bot.logger.exception(
+                        "Could not set TOPCRAFT read-only channel permissions for %s",
+                        readonly_channel.id,
+                    )
+
         if isinstance(ticket_channel, discord.TextChannel):
             ticket_embed = discord.Embed(
                 title="🎫 TOPCRAFT | مركز التذاكر",
@@ -643,6 +671,62 @@ replace_once(
             )
 ''',
     "REX ticket image",
+)
+
+# Ticket close and delayed-reply checks must recognize the TOPCRAFT support role too.
+replace_once(
+'''        config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config") or {}
+        staff_ids = [
+            config.get("owner_role_id"),
+            config.get("admin_role_id"),
+            config.get("moderator_role_id"),
+        ]
+''',
+'''        hub_config = await self.bot.db.get_setting(interaction.guild_id, "minecraft_hub_config", {})
+        rex_config = await self.bot.db.get_setting(interaction.guild_id, "rex_setup_config", {})
+        config = {}
+        if isinstance(hub_config, dict):
+            config.update(hub_config)
+        if isinstance(rex_config, dict):
+            config.update(rex_config)
+        staff_ids = [
+            config.get("owner_role_id"),
+            config.get("admin_role_id"),
+            config.get("moderator_role_id"),
+            config.get("support_role_id"),
+        ]
+''',
+    "ticket close staff config",
+)
+replace_once(
+'''        config = await self.bot.db.get_setting(message.guild.id, "rex_setup_config", {})
+        if self._is_ticket_staff(member, config):
+''',
+'''        hub_config = await self.bot.db.get_setting(message.guild.id, "minecraft_hub_config", {})
+        rex_config = await self.bot.db.get_setting(message.guild.id, "rex_setup_config", {})
+        config = {}
+        if isinstance(hub_config, dict):
+            config.update(hub_config)
+        if isinstance(rex_config, dict):
+            config.update(rex_config)
+        if self._is_ticket_staff(member, config):
+''',
+    "ticket auto reply staff config",
+)
+replace_once(
+'''            config = await self.bot.db.get_setting(source_message.guild.id, "rex_setup_config", {})
+            async for candidate in channel.history(
+''',
+'''            hub_config = await self.bot.db.get_setting(source_message.guild.id, "minecraft_hub_config", {})
+            rex_config = await self.bot.db.get_setting(source_message.guild.id, "rex_setup_config", {})
+            config = {}
+            if isinstance(hub_config, dict):
+                config.update(hub_config)
+            if isinstance(rex_config, dict):
+                config.update(rex_config)
+            async for candidate in channel.history(
+''',
+    "ticket delayed reply staff config",
 )
 
 path.write_text(source, encoding="utf-8")
