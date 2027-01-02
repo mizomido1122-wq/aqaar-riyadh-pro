@@ -92,7 +92,7 @@ if "async def font_channels_command" not in source:
             lines.extend(["", "**أسماء تم تجاوزها لتجنب التكرار:**", *conflicts[:8]])
         if failures:
             lines.extend(["", "**تعديلات لم تكتمل:**", *failures[:8]])
-        await interaction.followup.send("\n".join(lines), ephemeral=True)
+        await interaction.followup.send("\\n".join(lines), ephemeral=True)
 
 '''
     source = source.replace(anchor, command + anchor, 1)
