@@ -735,8 +735,12 @@ new_panel = '''        ticket_embed = discord.Embed(
 '''
 if old_panel in source:
     source = source.replace(old_panel, new_panel, 1)
-elif "✦ REX | مركز الدعم والتذاكر" not in source:
-    raise RuntimeError("Could not locate the REX public ticket panel embed")
+else:
+    source = source.replace(
+        'title="🎫 REX | مركز التذاكر"',
+        'title="✦ REX | مركز الدعم والتذاكر"',
+        1,
+    )
 source = source.replace(
     'footer="REX SUPPORT • CHOOSE A REASON"',
     'footer="REX SUPPORT • PREMIUM SUPPORT EXPERIENCE"',
