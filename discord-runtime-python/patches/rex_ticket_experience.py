@@ -522,6 +522,17 @@ class TicketCloseView(discord.ui.View):
                     "Could not archive REX ticket %s transcript", channel.id
                 )
 
+
+        try:
+            await channel.delete(
+                reason=f"REX ticket #{number_text} closed by {interaction.user}"
+            )
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            await interaction.followup.send(
+                f"تعذر حذف روم التذكرة: {str(exc)[:180]}", ephemeral=True
+            )
+            return
+
         owner = guild.get_member(owner_id)
         if owner is None:
             try:
@@ -559,16 +570,6 @@ class TicketCloseView(discord.ui.View):
                 self.bot.logger.info(
                     "REX ticket rating DM unavailable for user %s", owner_id
                 )
-
-        try:
-            await channel.delete(
-                reason=f"REX ticket #{number_text} closed by {interaction.user}"
-            )
-        except (discord.Forbidden, discord.HTTPException) as exc:
-            await interaction.followup.send(
-                f"تعذر حذف روم التذكرة: {str(exc)[:180]}", ephemeral=True
-            )
-            return
 
         message = (
             f"✅ تم إغلاق التذكرة REX-{number_text} وحفظ نسخة المحادثة."
