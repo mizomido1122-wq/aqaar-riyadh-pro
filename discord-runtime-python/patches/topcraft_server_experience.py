@@ -862,7 +862,8 @@ replace_once(
     "personalized welcome image",
 )
 
-# Send the screenshot-style welcome directly to the new member; fall back to #Welcome if DMs are closed.
+# Keep the screenshot-style welcome and the accompanying text in the public welcome channel.
+# Keep the welcome card and its accompanying text in the public welcome channel.
 replace_once(
 '''                await welcome.send(
                     content=welcome_text,
@@ -874,47 +875,17 @@ replace_once(
                     ),
                 )
 ''',
-'''                try:
-                    await member.send(
-                        content=welcome_text,
-                        embed=card,
-                        file=discord.File(io.BytesIO(welcome_art), filename=image_filename),
-                        allowed_mentions=discord.AllowedMentions(
-                            users=True, roles=False, everyone=False
-                        ),
-                    )
-                except discord.HTTPException:
-                    if not isinstance(welcome, discord.TextChannel):
-                        raise
-                    await welcome.send(
-                        content=welcome_text,
-                        embed=card,
-                        file=discord.File(io.BytesIO(welcome_art), filename=image_filename),
-                        allowed_mentions=discord.AllowedMentions(
-                            users=True, roles=False, everyone=False
-                        ),
-                    )
-                rating_embed = discord.Embed(
-                    title="TOP_CRAFT 🛠️",
-                    description="اضغط على الزر لتقييم تجربتك في السيرفر.",
-                    colour=discord.Colour(0xD4A64A),
+'''                await welcome.send(
+                    content=welcome_text,
+                    embed=card,
+                    file=discord.File(io.BytesIO(welcome_art), filename=image_filename),
+                    view=None,
+                    allowed_mentions=discord.AllowedMentions(
+                        users=True, roles=False, everyone=False
+                    ),
                 )
-                rating_embed.set_footer(text="TOP_CRAFT • COMMUNITY")
-                try:
-                    await member.send(
-                        embed=rating_embed,
-                        view=TopCraftTicketRatingView(self.bot, member.guild.id),
-                        allowed_mentions=discord.AllowedMentions.none(),
-                    )
-                except discord.HTTPException:
-                    if isinstance(welcome, discord.TextChannel):
-                        await welcome.send(
-                            embed=rating_embed,
-                            view=TopCraftTicketRatingView(self.bot, member.guild.id),
-                            allowed_mentions=discord.AllowedMentions.none(),
-                        )
 ''',
-    "welcome DM",
+    "public personalized welcome card",
 )
 
 # Apply the same TOPCRAFT ticket art to the older REX setup flow as well.
