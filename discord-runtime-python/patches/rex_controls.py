@@ -441,6 +441,37 @@ async def rex_check_minecraft_status(bot, guild):
     return {"online": online, "details": details, "result": result, "error": error_text}
 
 
+async def _rex_minecraft_monitor_loop(bot):
+    next_checks = {}
+    while True:
+        try:
+            loop = asyncio.get_running_loop()
+            for guild in list(bot.guilds):
+                try:
+                    rex = await bot.db.get_setting(guild.id, "rex_setup_config", {})
+                    rex = rex if isinstance(rex, dict) else {}
+                    monitor = rex.get("minecraft_monitor", {})
+                    monitor = monitor if isinstance(monitor, dict) else {}
+                    if not monitor.get("enabled") or not monitor.get("host"):
+                        next_checks.pop(guild.id, None)
+                        continue
+                    now = loop.time()
+                    if next_checks.get(guild.id, 0) > now:
+                        continue
+                    interval = int(monitor.get("interval_minutes", 2) or 2)
+                    interval = max(1, min(30, interval))
+                    next_checks[guild.id] = now + interval * 60
+                    await rex_check_minecraft_status(bot, guild)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    bot.logger.exception("REX Minecraft periodic check failed for guild %s", guild.id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            bot.logger.exception("REX Minecraft monitor loop failed")
+        await asyncio.sleep(10)
+
 class RexMinecraftMonitorModal(discord.ui.Modal, title="إعداد مراقبة سيرفر Minecraft"):
     host = discord.ui.TextInput(
         label="عنوان السيرفر (IP أو Domain)",
@@ -731,6 +762,61 @@ if marker not in s:
 if "class RexExtraToolsView" not in s:
     s = s.replace(marker, extra + "\n" + marker, 1)
 
+monitor_listener = r"""
+    @commands.Cog.listener("on_ready")
+    async def _rex_minecraft_monitor_ready(self):
+        task = getattr(self, "_rex_minecraft_monitor_task", None)
+        if task is not None and not task.done():
+            return
+        self._rex_minecraft_monitor_task = asyncio.create_task(
+            _rex_minecraft_monitor_loop(self.bot),
+            name="rex-minecraft-status-monitor",
+        )
+
+"""
+if "_rex_minecraft_monitor_ready" not in s:
+    cog_start = s.find("class GameCommunityCog")
+    ready_pos = s.find("    async def on_ready(self):", cog_start)
+    if cog_start < 0 or ready_pos < 0:
+        raise RuntimeError("Could not find GameCommunityCog on_ready for Minecraft monitor")
+    s = s[:ready_pos] + monitor_listener + s[ready_pos:]
+
+auth_anchor = """    async def _authorized(self, interaction: discord.Interaction) -> bool:
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            return False
+        if member.id == guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.manage_guild:
+            return True
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config") or {}
+        admin_role_id = int(config.get("admin_role_id", 0) or 0)
+        return any(role.id == admin_role_id for role in member.roles)
+"""
+auth_replacement = """    async def _authorized(self, interaction: discord.Interaction) -> bool:
+        guild = interaction.guild
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if guild is None or member is None:
+            return False
+        if member.id == guild.owner_id:
+            return True
+        perms = member.guild_permissions
+        if perms.administrator or perms.manage_guild or perms.manage_channels or perms.moderate_members:
+            return True
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        config = dict(config) if isinstance(config, dict) else {}
+        allowed_role_ids = set()
+        for key in ("admin_role_id", "moderator_role_id", "mod_role_id", "support_role_id", "staff_role_id", "management_role_id"):
+            try:
+                value = int(config.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if value:
+                allowed_role_ids.add(value)
+        staff_words = ("admin", "administrator", "مدير", "إدارة", "ادارة", "مشرف", "moderator", "mod", "staff", "support", "دعم")
+        return any(role.id in allowed_role_ids or any(word in role.name.casefold() for word in staff_words) for role in member.roles)
+"""
+if auth_anchor in s:
+    s = s.replace(auth_anchor, auth_replacement, 1)
 prayer_button = '    @discord.ui.button(label="إنشاء روم مواقيت الصلاة"'
 community_start = s.find(marker)
 prayer_pos = s.find(prayer_button, community_start)
