@@ -779,7 +779,9 @@ if "_rex_minecraft_monitor_ready" not in s:
     ready_pos = s.find("    async def on_ready(self):", cog_start)
     if cog_start < 0 or ready_pos < 0:
         raise RuntimeError("Could not find GameCommunityCog on_ready for Minecraft monitor")
-    s = s[:ready_pos] + monitor_listener + s[ready_pos:]
+    listener_pos = s.rfind("    @commands.Cog.listener()", cog_start, ready_pos)
+    insert_pos = listener_pos if listener_pos >= 0 else ready_pos
+    s = s[:insert_pos] + monitor_listener + s[insert_pos:]
 
 auth_anchor = """    async def _authorized(self, interaction: discord.Interaction) -> bool:
         guild = interaction.guild
