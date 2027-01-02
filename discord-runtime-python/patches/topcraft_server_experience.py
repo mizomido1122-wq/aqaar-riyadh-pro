@@ -1053,9 +1053,9 @@ replace_once(
 
 replace_once(
 '''            welcome_text = (
-                f"👋 يا هلا {member.mention}!\\n"
-                f"💜 نورت سيرفر **{server_display_name}**.\\n"
-                "🎮 نتمنى لك وقتًا ممتعًا!\\n\\n"
+                f"👋 يا هلا {member.mention}!\\\\n"
+                f"💜 نورت سيرفر **{server_display_name}**.\\\\n"
+                "🎮 نتمنى لك وقتًا ممتعًا!\\\\n\\\\n"
                 f"🏆 أنت العضو رقم **{member_number}**."
             )
 ''',
