@@ -97,6 +97,274 @@ if "async def font_channels_command" not in source:
 '''
     source = source.replace(anchor, command + anchor, 1)
 
+
+# Orbs public update watcher: no personal user token, no self-bot, and no private shop scraping.
+if "async def _orbs_shop_watch_loop" not in source:
+    orbs_helpers = r'''
+def _orbs_watch_set(user_id: int, enabled: bool) -> None:
+    connection = _orbs_open_db()
+    try:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS orbs_shop_watchers (
+                user_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                fingerprint TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO orbs_shop_watchers (user_id, enabled, fingerprint, updated_at)
+            VALUES (?, ?, '', ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                enabled=excluded.enabled,
+                updated_at=excluded.updated_at
+            """,
+            (str(user_id), 1 if enabled else 0, _orbs_now()),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _orbs_watch_list():
+    connection = _orbs_open_db()
+    try:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS orbs_shop_watchers (
+                user_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                fingerprint TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.commit()
+        return connection.execute(
+            "SELECT user_id, fingerprint FROM orbs_shop_watchers WHERE enabled=1"
+        ).fetchall()
+    finally:
+        connection.close()
+
+
+def _orbs_watch_set_fingerprint(user_id: str, fingerprint: str) -> None:
+    connection = _orbs_open_db()
+    try:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS orbs_shop_watchers (
+                user_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                fingerprint TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "UPDATE orbs_shop_watchers SET fingerprint=?, updated_at=? WHERE user_id=?",
+            (fingerprint, _orbs_now(), str(user_id)),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+'''
+    view_anchor = "class OrbsTrackerView(discord.ui.View):"
+    if source.count(view_anchor) != 1:
+        raise RuntimeError("Could not find the Orbs tracker view.")
+    source = source.replace(view_anchor, orbs_helpers + view_anchor, 1)
+
+    orbs_buttons = r'''    @discord.ui.button(
+        label="تشغيل تنبيهات تحديثات المتجر",
+        style=discord.ButtonStyle.success,
+        emoji="🔔",
+    )
+    async def enable_shop_alerts(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        try:
+            await asyncio.to_thread(_orbs_watch_set, self.owner_id, True)
+        except Exception:
+            await interaction.response.send_message(
+                "تعذر تشغيل التنبيهات حالياً.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        await interaction.response.send_message(
+            "🔔 تم تشغيل التنبيهات الخاصة بك. سأراقب تحديث صفحات Discord الرسمية المتعلقة بالمتجر وOrbs، وأرسل لك رسالة خاصة عند رصد تحديث جديد.",
+            ephemeral=interaction.guild is not None,
+        )
+
+    @discord.ui.button(
+        label="إيقاف تنبيهات المتجر",
+        style=discord.ButtonStyle.danger,
+        emoji="🔕",
+    )
+    async def disable_shop_alerts(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        try:
+            await asyncio.to_thread(_orbs_watch_set, self.owner_id, False)
+        except Exception:
+            await interaction.response.send_message(
+                "تعذر إيقاف التنبيهات حالياً.",
+                ephemeral=interaction.guild is not None,
+            )
+            return
+        await interaction.response.send_message(
+            "تم إيقاف تنبيهات تحديثات المتجر لهذا الحساب.",
+            ephemeral=interaction.guild is not None,
+        )
+
+'''
+    button_anchor = '    @discord.ui.button(label="إضافة مهمة", style=discord.ButtonStyle.primary, emoji="➕")\n'
+    if source.count(button_anchor) != 1:
+        raise RuntimeError("Could not find the Orbs add-task button.")
+    source = source.replace(button_anchor, orbs_buttons + button_anchor, 1)
+
+    watcher_method = r'''    async def _orbs_fetch_official_shop_fingerprint(self) -> str | None:
+        urls = (
+            "https://support.discord.com/api/v2/help_center/en-us/articles/17162747936663.json",
+            "https://support.discord.com/api/v2/help_center/en-us/articles/30593690165783.json",
+        )
+        parts = []
+        timeout = aiohttp.ClientTimeout(total=25, connect=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for url in urls:
+                try:
+                    async with session.get(
+                        url,
+                        headers={"User-Agent": "AqaarRiyadh-Rex/1.0 (public Discord Shop update watcher)"},
+                    ) as response:
+                        if response.status != 200:
+                            continue
+                        payload = await response.json(content_type=None)
+                    article = payload.get("article", {}) if isinstance(payload, dict) else {}
+                    if not isinstance(article, dict):
+                        continue
+                    body = str(article.get("body", "") or "")
+                    updated_at = str(article.get("updated_at", "") or "")
+                    title = str(article.get("title", "") or "")
+                    if body or updated_at:
+                        parts.append(
+                            title + "|" + updated_at + "|" +
+                            hashlib.sha256(body.encode("utf-8")).hexdigest()
+                        )
+                except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+                    self.bot.logger.warning(
+                        "Could not poll official Discord Orbs help page: %s", url
+                    )
+        if not parts:
+            return None
+        return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+    async def _orbs_shop_watch_loop(self):
+        await self.bot.wait_until_ready()
+        while not self.bot.is_closed():
+            try:
+                watchers = await asyncio.to_thread(_orbs_watch_list)
+                if watchers:
+                    fingerprint = await self._orbs_fetch_official_shop_fingerprint()
+                    if fingerprint:
+                        for user_id, previous in watchers:
+                            if not previous:
+                                await asyncio.to_thread(
+                                    _orbs_watch_set_fingerprint, user_id, fingerprint
+                                )
+                                continue
+                            if previous == fingerprint:
+                                continue
+                            await asyncio.to_thread(
+                                _orbs_watch_set_fingerprint, user_id, fingerprint
+                            )
+                            try:
+                                user = self.bot.get_user(int(user_id))
+                                if user is None:
+                                    user = await self.bot.fetch_user(int(user_id))
+                                embed = discord.Embed(
+                                    title="🔔 تحديث رسمي متعلق بمتجر Orbs",
+                                    description=(
+                                        "رصدت تغييراً في صفحات المساعدة الرسمية لمتجر Discord أو Orbs. "
+                                        "قد يكون تحديث معلومات أو سياسة، وليس بالضرورة إضافة عنصر جديد في الكتالوج. "
+                                        "افتح المتجر بنفسك للتحقق من العناصر المتاحة."
+                                    ),
+                                    colour=discord.Colour(0x7652D6),
+                                    timestamp=discord.utils.utcnow(),
+                                )
+                                view = discord.ui.View(timeout=300)
+                                view.add_item(discord.ui.Button(
+                                    label="فتح مهام Discord",
+                                    style=discord.ButtonStyle.link,
+                                    url=ORBS_QUEST_HOME_URL,
+                                    emoji="✨",
+                                ))
+                                view.add_item(discord.ui.Button(
+                                    label="دليل Orbs الرسمي",
+                                    style=discord.ButtonStyle.link,
+                                    url=ORBS_HELP_URL,
+                                    emoji="📘",
+                                ))
+                                await user.send(embed=embed, view=view)
+                            except (discord.Forbidden, discord.HTTPException):
+                                self.bot.logger.warning(
+                                    "Could not DM Orbs shop update to user %s", user_id
+                                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                self.bot.logger.exception("Orbs official update watcher failed")
+            await asyncio.sleep(6 * 60 * 60)
+
+'''
+    on_ready_anchor = "    @commands.Cog.listener()\n    async def on_ready(self):\n"
+    if source.count(on_ready_anchor) != 1:
+        raise RuntimeError("Could not find the GameCommunityCog on_ready listener.")
+    source = source.replace(on_ready_anchor, watcher_method + on_ready_anchor, 1)
+
+    cog_load_anchor = (
+        "    async def cog_load(self):\n"
+        "        self.bot.add_view(TicketPanelView(self.bot))\n"
+    )
+    if source.count(cog_load_anchor) != 1:
+        raise RuntimeError("Could not find GameCommunityCog.cog_load.")
+    source = source.replace(
+        cog_load_anchor,
+        "    async def cog_load(self):\n"
+        "        self._orbs_shop_watch_task = asyncio.create_task(self._orbs_shop_watch_loop())\n"
+        "        self.bot.add_view(TicketPanelView(self.bot))\n",
+        1,
+    )
+
+    cog_unload_anchor = (
+        "    async def cog_unload(self):\n"
+        "        tasks = tuple(self._pending_ticket_replies.values())\n"
+    )
+    if source.count(cog_unload_anchor) != 1:
+        raise RuntimeError("Could not find GameCommunityCog.cog_unload.")
+    source = source.replace(
+        cog_unload_anchor,
+        "    async def cog_unload(self):\n"
+        "        watcher = getattr(self, '_orbs_shop_watch_task', None)\n"
+        "        if watcher is not None:\n"
+        "            watcher.cancel()\n"
+        "            await asyncio.gather(watcher, return_exceptions=True)\n"
+        "        tasks = tuple(self._pending_ticket_replies.values())\n",
+        1,
+    )
+
+    source = source.replace(
+        '                "تنبيه: لا يستطيع البوت قراءة مهام حسابك الخاصة أو تنفيذها نيابةً عنك؛ "\n'
+        '                "زر الفتح ينقلك إلى Discord فقط."',
+        '                "نفّذ المهام بنفسك من شاشة Discord، ثم سجّل إنجازها هنا. "\n'
+        '                "تنبيهات المتجر ترصد تحديث صفحات المساعدة الرسمية فقط؛ لا يوجد Bot API عام لقراءة كتالوج المتجر الخاص. "\n'
+        '                "لا تضع توكن حسابك الشخصي في البوت."',
+        1,
+    )
+
 path.write_text(source, encoding="utf-8")
 print("Added owner-only /font-channels command.")
 
