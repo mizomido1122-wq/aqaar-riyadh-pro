@@ -101,19 +101,8 @@ once(
     "profile activity task cleanup",
 )
 
-on_ready_anchor = '''    async def on_ready(self):
-        try:
-            await self.bot.change_presence(
-                status=discord.Status.online,
-                activity=discord.Activity(
-                    type=discord.ActivityType.watching,
-                    name="سيرفر REX | ماينكرافت"
-                ),
-            )
-        except discord.HTTPException:
-            self.bot.logger.warning("Could not update the Arabic REX bot activity")
-'''
-on_ready_replacement = '''    async def on_ready(self):
+on_ready_marker = "    async def on_ready(self):\n"
+profile_logic = r'''        # X SMB profile: update account name and rotate a short status every minute.
         requested_bot_name = "مساعد السيرفر X SMB"
         try:
             if self.bot.user is not None and self.bot.user.name != requested_bot_name:
@@ -128,8 +117,14 @@ on_ready_replacement = '''    async def on_ready(self):
                 name="rex-profile-status-rotation",
             )
 '''
-once(on_ready_anchor, on_ready_replacement, "bot profile and presence on_ready")
-
+if "X SMB profile: update account name" not in s:
+    ready_pos = s.find(on_ready_marker)
+    if ready_pos < 0:
+        raise RuntimeError("Could not locate the GameCommunityCog on_ready method")
+    loop_pos = s.find("        for guild in self.bot.guilds:\n", ready_pos)
+    if loop_pos < 0:
+        raise RuntimeError("Could not locate the guild loop within on_ready")
+    s = s[:loop_pos] + profile_logic + s[loop_pos:]
 rotation_method = r'''    async def _rex_profile_status_rotation(self) -> None:
         phrases = (
             "مساعد السيرفر X SMB",
@@ -151,7 +146,9 @@ rotation_method = r'''    async def _rex_profile_status_rotation(self) -> None:
 
 '''
 if "async def _rex_profile_status_rotation" not in s:
-    s = s.replace(on_ready_replacement, rotation_method + on_ready_replacement, 1)
+    if on_ready_marker not in s:
+        raise RuntimeError("Could not find on_ready insertion point for profile status rotation")
+    s = s.replace(on_ready_marker, rotation_method + on_ready_marker, 1)
 
 p.write_text(s, encoding="utf-8")
 print("Applied REX adhkar text/repetition layout and X SMB bot profile.")
