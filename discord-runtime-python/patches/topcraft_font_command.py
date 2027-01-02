@@ -325,34 +325,26 @@ def _orbs_watch_set_fingerprint(user_id: str, fingerprint: str) -> None:
         raise RuntimeError("Could not find the GameCommunityCog on_ready listener.")
     source = source.replace(on_ready_anchor, watcher_method + on_ready_anchor, 1)
 
-    cog_load_anchor = (
-        "    async def cog_load(self):\n"
-        "        self.bot.add_view(TicketPanelView(self.bot))\n"
-    )
+    cog_load_anchor = "    async def cog_load(self):\n"
     if source.count(cog_load_anchor) != 1:
         raise RuntimeError("Could not find GameCommunityCog.cog_load.")
     source = source.replace(
         cog_load_anchor,
-        "    async def cog_load(self):\n"
-        "        self._orbs_shop_watch_task = asyncio.create_task(self._orbs_shop_watch_loop())\n"
-        "        self.bot.add_view(TicketPanelView(self.bot))\n",
+        cog_load_anchor
+        + "        self._orbs_shop_watch_task = asyncio.create_task(self._orbs_shop_watch_loop())\n",
         1,
     )
 
-    cog_unload_anchor = (
-        "    async def cog_unload(self):\n"
-        "        tasks = tuple(self._pending_ticket_replies.values())\n"
-    )
+    cog_unload_anchor = "    async def cog_unload(self):\n"
     if source.count(cog_unload_anchor) != 1:
         raise RuntimeError("Could not find GameCommunityCog.cog_unload.")
     source = source.replace(
         cog_unload_anchor,
-        "    async def cog_unload(self):\n"
-        "        watcher = getattr(self, '_orbs_shop_watch_task', None)\n"
-        "        if watcher is not None:\n"
-        "            watcher.cancel()\n"
-        "            await asyncio.gather(watcher, return_exceptions=True)\n"
-        "        tasks = tuple(self._pending_ticket_replies.values())\n",
+        cog_unload_anchor
+        + "        watcher = getattr(self, '_orbs_shop_watch_task', None)\n"
+        + "        if watcher is not None:\n"
+        + "            watcher.cancel()\n"
+        + "            await asyncio.gather(watcher, return_exceptions=True)\n",
         1,
     )
 
