@@ -461,7 +461,24 @@ replace_once(
 ''',
 '''        for category_name, channel_specs in layout:
             category_name = _topcraft_style_channel_name(category_name)
-            category = discord.utils.get(guild.categories, name=category_name)
+            category = next(
+                (
+                    item for item in guild.categories
+                    if item.name == category_name
+                    or _topcraft_style_channel_name(item.name) == category_name
+                ),
+                None,
+            )
+            if category is not None and category.name != category_name:
+                try:
+                    await category.edit(
+                        name=category_name,
+                        reason="توحيد اسم القسم مع قالب TOP_CRAFT",
+                    )
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    problems.append(
+                        f"تعذر تنسيق القسم {category_name}: {str(exc)[:80]}"
+                    )
 ''',
     "category lettering",
 )
