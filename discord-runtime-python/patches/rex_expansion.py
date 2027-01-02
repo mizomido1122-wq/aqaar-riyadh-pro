@@ -76,9 +76,6 @@ method = r'''    async def _enforce_server_security(self, message: discord.Messa
         )
         if not isinstance(config, dict):
             config = {}
-        if not config.get("enabled", True):
-            return
-
         content = message.content or ""
         invite = re.search(
             r"(?i)(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/[A-Za-z0-9-]+",
@@ -128,6 +125,8 @@ method = r'''    async def _enforce_server_security(self, message: discord.Messa
             return
 
         # Normal websites, Minecraft/Roblox links, pictures and video links are allowed.
+        if not config.get("enabled", True):
+            return
         try:
             window_seconds = max(4, min(30, int(config.get("window_seconds", 8))))
             max_messages = max(4, min(20, int(config.get("max_messages", 8))))
@@ -251,6 +250,48 @@ if level_anchor in s:
     s = s.replace(level_anchor, level_fix, 1)
 elif "previous_message_at" not in s:
     raise RuntimeError("TOPCRAFT level message handler marker missing")
+
+
+# Restore free posting in existing general and survival rooms at startup, too.
+ready_anchor = (
+    "            try:\n"
+    "                await self._start_rex_prayer_scheduler(guild)\n"
+    "            except Exception:\n"
+    "                self.bot.logger.exception('Could not restore REX prayer scheduler for %s',guild.id)\n"
+)
+startup_cleanup = (
+    "            # REX disabled startup Slowmode cleanup for existing community rooms.\n"
+    "            try:\n"
+    "                hub_for_slowmode = await self.bot.db.get_setting(guild.id, 'minecraft_hub_config', {})\n"
+    "                rex_for_slowmode = await self.bot.db.get_setting(guild.id, 'rex_setup_config', {})\n"
+    "                hub_channels = hub_for_slowmode.get('channels', {}) if isinstance(hub_for_slowmode, dict) else {}\n"
+    "                rex_channels = rex_for_slowmode.get('channels', {}) if isinstance(rex_for_slowmode, dict) else {}\n"
+    "                configured_ids = {**(hub_channels if isinstance(hub_channels, dict) else {}), **(rex_channels if isinstance(rex_channels, dict) else {})}\n"
+    "                free_chat_keys = ('chat', 'general_chat', 'general-chat', 'public_chat', 'survival', 'survival_chat')\n"
+    "                free_chat_names = ('الدردشة العامة', 'دردشة-ماينكرافت', 'البقاء', 'survival', 'general-chat', 'public-chat')\n"
+    "                free_chat_ids = {int(configured_ids.get(key, 0) or 0) for key in free_chat_keys}\n"
+    "                for free_channel in tuple(guild.text_channels):\n"
+    "                    name = free_channel.name.casefold()\n"
+    "                    if free_channel.id not in free_chat_ids and not any(token in name for token in free_chat_names):\n"
+    "                        continue\n"
+    "                    if free_channel.slowmode_delay:\n"
+    "                        await free_channel.edit(slowmode_delay=0, reason='REX: remove Slowmode from general and survival rooms')\n"
+    "                        self.bot.logger.info('REX slowmode disabled in existing room %s (%s)', free_channel.name, free_channel.id)\n"
+    "            except Exception:\n"
+    "                self.bot.logger.exception('Could not remove Slowmode from existing REX community rooms in guild %s', guild.id)\n"
+)
+if "REX disabled startup Slowmode cleanup for existing community rooms." not in s:
+    if ready_anchor in s:
+        s = s.replace(ready_anchor, ready_anchor + startup_cleanup, 1)
+    else:
+        ready_pos = s.find("    async def on_ready(self):")
+        loop_pos = s.find("        for guild in self.bot.guilds:\n", ready_pos)
+        home_guard = "            if guild.id != home_guild_id:\n                continue\n"
+        guard_pos = s.find(home_guard, loop_pos)
+        if ready_pos < 0 or loop_pos < 0 or guard_pos < 0:
+            raise RuntimeError("Could not find the REX startup guild scope for Slowmode cleanup")
+        insert_at = guard_pos + len(home_guard)
+        s = s[:insert_at] + startup_cleanup + s[insert_at:]
 
 path.write_text(s, encoding="utf-8")
 print("REX welcome, anti-invite, timeout audit, slowmode and level fixes applied.")
