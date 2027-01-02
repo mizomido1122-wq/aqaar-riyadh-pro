@@ -739,16 +739,18 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
         await self.bot.db.set_setting(guild.id, "rex_setup_config", rex_config)
 
         panel_specs = [
-            ("rules", "rules", "📜 قوانين TOP_CRAFT", "اقرأ القوانين ثم اضغط الموافقة للحصول على رتبة عضو. الاحترام ومنع الغش والإعلانات العشوائية أساس المجتمع.", TopCraftRulesView(self.bot), True),
+            ("rules", "rules", "📜 قوانين TOP_CRAFT", "قبل المشاركة: احترم الجميع، امنع الغش والتهكير والسبام، لا تعلن دون إذن، لا تنشر روابط مجهولة أو بيانات شخصية، والتزم بتوجيهات الإدارة. اضغط الموافقة بعد القراءة.", TopCraftRulesView(self.bot), True),
             ("bug_report", "bug_report", "🛠️ مركز البلاغات", "واجهت مشكلة أو تحتاج مساعدة؟ افتح تذكرة خاصة، ولا تضع معلوماتك الشخصية في القنوات العامة.", TopCraftBugReportView(self.bot), True),
             ("quests", "quests", "📜 المهام والتحديات", "تابع مهام المجتمع، وافتح مهام Discord الرسمية. بعد تنفيذ المهمة بنفسك سجّلها عبر /orbs.", TopCraftQuestView(self.bot), True),
             ("downloads", "downloads", "📥 تحميل Minecraft", "استخدم رابط Minecraft الرسمي للتحميل، واختر النسخة المناسبة لجهازك.", TopCraftDownloadsView(), True),
+            ("welcome", "welcome", "👋 أهلاً بك في TOP_CRAFT", "هذه نقطة البداية للأعضاء الجدد. اقرأ القوانين، اختر رتبك، ثم شارك في الدردشة والفعاليات.", None, True),
+            ("public_chat", "public_chat", "💬 الدردشة العامة", "الدردشة العامة للمجتمع: تحدث عن Minecraft والفعاليات وابحث عن فريق. استخدم القنوات المتخصصة للصور والاقتراحات والبلاغات.", None, False),
             ("memes", "memes", "😂 معرض ميمز Minecraft", "شارك الميمز والمقاطع المضحكة المتعلقة بماينكرافت. ممنوع السبام والروابط المشبوهة.", None, False),
             ("tkk_tok", "tkk_tok", "🐏 TKK-TOK", "شارك المقاطع القصيرة واللقطات الممتعة. أضف وصفاً بسيطاً للمقطع واحترم حقوق أصحاب المحتوى.", None, False),
             ("photo_main", "photo_main", "📷 الصور", "شارك صور البناء والإنجازات ولقطات اللعب. استخدم وصفاً واضحاً للصورة.", None, False),
             ("photo", "photo", "📸 معرض الصور", "مكان لصور المجتمع ومقاطع الأعضاء. حافظ على المحتوى متعلقاً بالألعاب.", None, False),
             ("levels", "levels", "🏆 نظام المستويات", "اكسب XP من المشاركة في الدردشة والقنوات المسموح بها. افتح اللوحة لمعرفة مستواك وترتيبك.", TopCraftLevelsView(self.bot), True),
-            ("chat_english", "chat_english", "🇬🇧 English Chat", "Use this room for English conversations. Be respectful and keep messages on topic.", None, False),
+            ("english_chat", "english_chat", "🇬🇧 English Chat", "Use this room for English conversations. Be respectful and keep messages on topic.", None, False),
             ("warning", "warning", "🚨 التنبيهات", "اقرأ التنبيهات والتزم بالقوانين. للإبلاغ عن مخالفة أو رابط مشبوه افتح تذكرة خاصة.", TopCraftBugReportView(self.bot), True),
             ("scams", "scams", "🕵️ بلاغات الاحتيال", "لا تفتح الروابط المشبوهة. استخدم الزر لإرسال بلاغ خاص إلى سجل الإدارة.", TopCraftScamReportView(self.bot), True),
             ("suggestions", "suggestions", "💡 الاقتراحات", "أرسل فكرتك من الزر. تظهر الاقتراحات هنا للتصويت 👍 أو 👎.", TopCraftSuggestionsView(self.bot), True),
