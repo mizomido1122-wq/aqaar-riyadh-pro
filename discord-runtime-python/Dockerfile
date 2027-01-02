@@ -39,11 +39,12 @@ COPY patches/register_game_community.py /tmp/register_game_community.py
 COPY patches/topcraft_server_experience.py /tmp/topcraft_server_experience.py
 COPY patches/topcraft_channel_systems.py /tmp/topcraft_channel_systems.py
 COPY patches/topcraft_font_command.py /tmp/topcraft_font_command.py
+COPY patches/rex_dashboard_features.py /tmp/rex_dashboard_features.py
 COPY patches/ticket_views.py /tmp/ticket_views.py
 COPY patches/server_builder_bundle.py /tmp/server_builder_bundle.py
 COPY patches/owner_only_server_build.py /tmp/owner_only_server_build.py
 COPY patches/register_ai_room.py /tmp/register_ai_room.py
-RUN python /tmp/admin_mention_reply.py && python /tmp/ai_room_chat.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/publish_ai_game_commands.py && python /tmp/register_game_community.py && python /tmp/ticket_views.py && python /tmp/server_builder_bundle.py && python /tmp/owner_only_server_build.py && python /tmp/register_ai_room.py && python /tmp/topcraft_server_experience.py && python /tmp/topcraft_channel_systems.py && python /tmp/topcraft_font_command.py
+RUN python /tmp/admin_mention_reply.py && python /tmp/ai_room_chat.py && python /tmp/register_onboarding.py && python /tmp/native_onboarding_help.py && python /tmp/sync_guild_commands.py && python /tmp/publish_ai_game_commands.py && python /tmp/register_game_community.py && python /tmp/ticket_views.py && python /tmp/server_builder_bundle.py && python /tmp/owner_only_server_build.py && python /tmp/register_ai_room.py && python /tmp/topcraft_server_experience.py && python /tmp/topcraft_channel_systems.py && python /tmp/topcraft_font_command.py && python /tmp/rex_dashboard_features.py
 RUN pip install --no-cache-dir --upgrade --pre -r requirements.txt "discord.py[voice]>=2.7.1" "PyNaCl>=1.5.0,<1.6" "davey>=0.1.7,<0.2" "yt-dlp[default]" "bgutil-ytdlp-pot-provider==2.0.2" "arabic-reshaper>=3.0.0" "python-bidi>=0.6.6" \
     && deno --version \
     && python -m yt_dlp --version \
