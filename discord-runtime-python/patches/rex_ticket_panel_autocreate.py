@@ -135,9 +135,9 @@ method = r'''
         embed = discord.Embed(
             title="✦ REX | مركز الدعم والتذاكر",
             description=(
-                "مرحباً بك في مركز الدعم الرسمي.\\n"
+                "مرحباً بك في مركز الدعم الرسمي.\n"
                 "اضغط على القائمة بالأسفل واختر نوع الطلب، ثم اكتب بريدك الإلكتروني "
-                "أو اسمك داخل اللعبة واشرح المشكلة.\\n\\n"
+                "أو اسمك داخل اللعبة واشرح المشكلة.\n\n"
                 "🔒 بعد الإرسال تُفتح لك غرفة خاصة لا يراها إلا أنت وفريق الدعم."
             ),
             colour=discord.Colour(0x8B5CF6),
@@ -150,7 +150,7 @@ method = r'''
         )
         embed.add_field(
             name="02 • أدخل بياناتك",
-            value="📧 البريد الإلكتروني أو اسم اللعبة\\n📝 وصف المشكلة بالتفصيل",
+            value="📧 البريد الإلكتروني أو اسم اللعبة\n📝 وصف المشكلة بالتفصيل",
             inline=False,
         )
         embed.add_field(
@@ -220,7 +220,7 @@ method = r'''
         return True
 
 '''
-anchor = "    @commands.Cog.listener()\\n    async def on_ready(self):"
+anchor = "    @commands.Cog.listener()\n    async def on_ready(self):"
 if "_ensure_rex_public_ticket_panel" not in source:
     if source.count(anchor) != 1:
         raise RuntimeError("Could not find unique GameCommunityCog on_ready listener")
@@ -262,8 +262,8 @@ join_listener = r'''
 '''
 if "Could not create the REX ticket panel after joining guild" not in source:
     source = source.replace(
-        "    @commands.Cog.listener()\\n    async def on_member_join(self, member: discord.Member):",
-        join_listener + "    @commands.Cog.listener()\\n    async def on_member_join(self, member: discord.Member):",
+        "    @commands.Cog.listener()\n    async def on_member_join(self, member: discord.Member):",
+        join_listener + "    @commands.Cog.listener()\n    async def on_member_join(self, member: discord.Member):",
         1,
     )
 
