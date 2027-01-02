@@ -530,7 +530,7 @@ ticket_setup_anchor = '''        config["channels"] = channel_ids
         config["enabled"] = True
         await self.bot.db.set_setting(guild.id, "minecraft_hub_config", config)
 '''
-ticket_setup_block = '''        support_category = discord.utils.get(
+ticket_setup_block = r'''        support_category = discord.utils.get(
             guild.categories, name="الدعم الفني للسيرفر"
         )
         ticket_channel = guild.get_channel(int(channel_ids.get("ticket_panel", 0) or 0))
