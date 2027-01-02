@@ -860,8 +860,21 @@ if "async def rex_activate_command" not in source:
                 0x3BA55D,
             )
 
+        music_room = None
+        music_room_status = "تعذر إنشاء روم الأغاني تلقائياً"
+        try:
+            music_room = await self._rex_ensure_music_room(guild)
+            music_room_status = f"روم الأغاني العام: {music_room.mention}"
+        except (discord.Forbidden, discord.HTTPException, RuntimeError) as exc:
+            self.bot.logger.warning(
+                "Could not create the public REX music room during activation in guild %s: %s",
+                guild.id, str(exc)[:180],
+            )
+            music_room_status = f"روم الأغاني لم يُنشأ: {str(exc)[:150]}"
+
         lines = [
             "✅ **تم ربط مساعد REX بهذا السيرفر فقط.**",
+            f"• {music_room_status}.",
             "• مراقبة تغييرات القنوات والرتب.",
             "• تنبيه الإدارة عند حذف قناة أو تعديل صلاحياتها.",
             "• حماية السبام والمنشنات مفعّلة.",
@@ -1294,7 +1307,15 @@ if "async def rex_activate_command" not in source:
     )
     if ready_loop_index < 0:
         raise RuntimeError("Could not find the on_ready guild loop for the REX scope lock")
-    scoped_loop = ready_marker + "            if guild.id != home_guild_id:\n                continue\n"
+    scoped_loop = ready_marker + (
+        "            if guild.id != home_guild_id:\n"
+        "                continue\n"
+        "            try:\n"
+        "                music_room = await self._rex_ensure_music_room(guild)\n"
+        "                self.bot.logger.info('REX public music room ready in guild %s: %s', guild.id, music_room.id)\n"
+        "            except (discord.Forbidden, discord.HTTPException, RuntimeError) as exc:\n"
+        "                self.bot.logger.warning('REX music room is not ready in guild %s: %s', guild.id, str(exc)[:180])\n"
+    )
     source = (
         source[:ready_loop_index]
         + scoped_loop
