@@ -300,7 +300,7 @@ new_layout = '''        layout = [
                     ("welcome", "Welcome 👋", "text", "ترحيب الأعضاء الجدد."),
                     ("memes", "Memes_Minecraft 😂", "text", "ميمز ومقاطع Minecraft."),
                     ("downloads", "Download_Minecraft 📥", "text", "روابط تنزيل Minecraft."),
-                    ("tkk_tok", "TKK-TOK 🐙", "text", "مقاطع قصيرة من المجتمع."),
+                    ("tkk_tok", "TKK-TOK-🐏", "text", "مقاطع قصيرة من المجتمع."),
                     ("scams", "الاحتيالات", "text", "التنبيه عن الاحتيالات والروابط المشبوهة."),
                     ("photo_main", "photo 📷", "text", "مشاركة الصور."),
                     ("stage_67", "67", "stage", ""),
@@ -842,6 +842,25 @@ replace_once(
                             users=True, roles=False, everyone=False
                         ),
                     )
+                rating_embed = discord.Embed(
+                    title="TOP_CRAFT 🛠️",
+                    description="اضغط على الزر لتقييم تجربتك في السيرفر.",
+                    colour=discord.Colour(0xD4A64A),
+                )
+                rating_embed.set_footer(text="TOP_CRAFT • COMMUNITY")
+                try:
+                    await member.send(
+                        embed=rating_embed,
+                        view=TopCraftTicketRatingView(self.bot, member.guild.id),
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                except discord.HTTPException:
+                    if isinstance(welcome, discord.TextChannel):
+                        await welcome.send(
+                            embed=rating_embed,
+                            view=TopCraftTicketRatingView(self.bot, member.guild.id),
+                            allowed_mentions=discord.AllowedMentions.none(),
+                        )
 ''',
     "welcome DM",
 )
