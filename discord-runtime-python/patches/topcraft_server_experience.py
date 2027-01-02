@@ -390,11 +390,11 @@ replace_once(
 
 # Extend the support-role check used by both the close button and auto-reply logic.
 replace_once(
-'''            for key in ("owner_role_id", "admin_role_id", "moderator_role_id")
+'''                 ("owner_role_id","admin_role_id","moderator_role_id") if config.get(key)]
 ''',
-'''            for key in ("owner_role_id", "admin_role_id", "moderator_role_id", "support_role_id")
+'''                 ("owner_role_id","admin_role_id","moderator_role_id","support_role_id") if config.get(key)]
 ''',
-    "ticket staff configured IDs",
+    "ticket member permission roles",
 )
 
 # Create/update the visible TOPCRAFT ticket poster and persist welcome/level channel IDs.
@@ -556,9 +556,11 @@ replace_once(
 
 # Use both the Minecraft setup settings and the existing REX settings on member join.
 replace_once(
-'''        config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config") or {}
+'''    async def on_member_join(self, member: discord.Member):
+        config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config") or {}
 ''',
-'''        hub_config = await self.bot.db.get_setting(member.guild.id, "minecraft_hub_config", {})
+'''    async def on_member_join(self, member: discord.Member):
+        hub_config = await self.bot.db.get_setting(member.guild.id, "minecraft_hub_config", {})
         rex_config = await self.bot.db.get_setting(member.guild.id, "rex_setup_config", {})
         config = {}
         if isinstance(hub_config, dict):
