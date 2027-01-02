@@ -309,6 +309,7 @@ registration_block = """        # Publish /stay_breaks once, then respect later 
                     }
                     for command_name in (
                         "minecraft-setup", "minecraft-post", "minecraft-poster",
+                        "rex-activate", "rex-diagnose", "rex-repair",
                         "delete_channels", "onboarding_minecraft",
                     ):
                         command = self.tree.get_command(command_name)
