@@ -654,6 +654,37 @@ def _welcome_image_extension(payload: bytes) -> str:
     )
 
 
+
+def _topcraft_style_name(value: str) -> str:
+    """Render Latin channel/category labels in the same monospace Unicode style as TOP_CRAFT."""
+    output = []
+    for char in str(value):
+        code = ord(char)
+        if 65 <= code <= 90:
+            output.append(chr(0x1D670 + code - 65))
+        elif 97 <= code <= 122:
+            output.append(chr(0x1D68A + code - 97))
+        elif 48 <= code <= 57:
+            output.append(chr(0x1D7F6 + code - 48))
+        else:
+            output.append(char)
+    return "".join(output)
+
+
+def _load_topcraft_asset(filename: str) -> bytes | None:
+    """Load a bundled TOP_CRAFT image stored as base64 text beside this cog."""
+    import base64
+    try:
+        asset_path = Path(__file__).with_name(filename)
+        if not asset_path.is_file():
+            return None
+        return base64.b64decode(
+            asset_path.read_text(encoding="ascii").strip(),
+            validate=True,
+        )
+    except Exception:
+        return None
+
 def make_adhkar_banner(seed: int = 0) -> bytes:
     """Create a lightweight Islamic geometric banner locally; no external image service is required."""
     import math
@@ -1053,6 +1084,78 @@ REX_JOIN_QUESTIONS = [
         ],
     },
 ]
+
+
+
+class TopCraftRatingSelect(discord.ui.Select):
+    def __init__(self, bot):
+        options = [
+            discord.SelectOption(label="نجمة واحدة", value="1", emoji="⭐"),
+            discord.SelectOption(label="نجمتان", value="2", emoji="⭐"),
+            discord.SelectOption(label="3 نجوم", value="3", emoji="⭐"),
+            discord.SelectOption(label="4 نجوم", value="4", emoji="⭐"),
+            discord.SelectOption(label="5 نجوم", value="5", emoji="🌟"),
+        ]
+        super().__init__(
+            placeholder="⭐ اختر تقييمك للسيرفر...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="topcraft:rating:select",
+        )
+        self.bot = bot
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                "أرسل التقييم من داخل السيرفر.", ephemeral=True
+            )
+            return
+        ratings = await self.bot.db.get_setting(
+            interaction.guild.id, "topcraft_ratings", {}
+        )
+        if not isinstance(ratings, dict):
+            ratings = {}
+        stars = int(self.values[0])
+        ratings[str(interaction.user.id)] = {
+            "stars": stars,
+            "updated_at": int(time.time()),
+        }
+        await self.bot.db.set_setting(
+            interaction.guild.id, "topcraft_ratings", ratings
+        )
+        await interaction.response.send_message(
+            f"✅ تم حفظ تقييمك: {'⭐' * stars}. شكراً لمشاركتك!",
+            ephemeral=True,
+        )
+
+
+class TopCraftRatingSelectView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=120)
+        self.add_item(TopCraftRatingSelect(bot))
+
+
+class TopCraftRatingView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="تقييم السيرفر",
+        style=discord.ButtonStyle.primary,
+        emoji="✅",
+        custom_id="topcraft:rating:open",
+    )
+    async def open_rating(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        await interaction.response.send_message(
+            "كيف كانت تجربتك في TOP_CRAFT؟",
+            view=TopCraftRatingSelectView(self.bot),
+            ephemeral=True,
+        )
+
 
 
 def rex_question_label(question: dict, language: str) -> str:
@@ -3067,6 +3170,7 @@ class GameCommunityCog(commands.Cog):
     async def cog_load(self):
         self.bot.add_view(TicketPanelView(self.bot))
         self.bot.add_view(TicketCloseView(self.bot))
+        self.bot.add_view(TopCraftRatingView(self.bot))
         self.bot.add_view(RexAdminPanelView(self.bot))
         self.bot.add_view(RexJoinQuestionsView(self.bot))
         self.bot.add_view(ServerBuildAdminPanelView(self.bot))
@@ -3164,6 +3268,8 @@ class GameCommunityCog(commands.Cog):
                 item for item in guild.categories
                 if "البداية والتعريف" in item.name
                 or "START HERE" in item.name.upper()
+                or "آيات" in item.name
+                or "AYAT" in item.name.upper()
             ),
             None,
         )
@@ -3179,7 +3285,13 @@ class GameCommunityCog(commands.Cog):
         saved_channel_id = int(config.get("adhkar_channel_id", 0) or 0)
         channel = guild.get_channel(saved_channel_id) if saved_channel_id else None
         if not isinstance(channel, discord.TextChannel):
-            channel = discord.utils.get(category.text_channels, name="الأذكار")
+            channel = (
+                discord.utils.get(category.text_channels, name="الأذكار")
+                or discord.utils.get(
+                    category.text_channels,
+                    name=_topcraft_style_name("أذكار"),
+                )
+            )
         if not isinstance(channel, discord.TextChannel):
             channel = discord.utils.get(guild.text_channels, name="الأذكار")
 
@@ -5220,11 +5332,35 @@ class GameCommunityCog(commands.Cog):
             # member ordinal belong in the message text, never baked into the artwork.
             background = await self._load_custom_welcome_background(welcome)
             if not background:
+                background = await asyncio.to_thread(
+                    _load_topcraft_asset, "topcraft-welcome.jpg.b64"
+                )
+            if not background:
                 background = await asyncio.to_thread(make_minecraft_welcome_background)
-            image_extension = _welcome_image_extension(background)
-            image_filename = f"welcome-background.{image_extension}"
+            avatar_payload = None
+            try:
+                avatar_payload = await member.display_avatar.read()
+            except (discord.HTTPException, OSError):
+                avatar_payload = None
+            try:
+                welcome_art = await asyncio.to_thread(
+                    make_welcome_art,
+                    member,
+                    avatar_payload,
+                    background,
+                    None,
+                    server_display_name,
+                )
+            except Exception:
+                self.bot.logger.exception(
+                    "Could not personalize TOP_CRAFT welcome image for member %s",
+                    member.id,
+                )
+                welcome_art = background
+            image_extension = _welcome_image_extension(welcome_art)
+            image_filename = f"topcraft-welcome.{image_extension}"
             image_file = discord.File(
-                io.BytesIO(background), filename=image_filename
+                io.BytesIO(welcome_art), filename=image_filename
             )
             card = discord.Embed(colour=discord.Colour(0x7652D6))
             card.set_image(url=f"attachment://{image_filename}")
@@ -5790,6 +5926,63 @@ class GameCommunityCog(commands.Cog):
             ephemeral=True,
         )
 
+    async def _handle_topcraft_leveling(
+        self, message: discord.Message, config: dict
+    ) -> None:
+        if config.get("levels_enabled", True) is False:
+            return
+        if not isinstance(message.author, discord.Member):
+            return
+        if not isinstance(message.channel, discord.TextChannel):
+            return
+        record_key = f"topcraft_level_{message.author.id}"
+        record = await self.bot.db.get_setting(
+            message.guild.id, record_key, {}
+        )
+        if not isinstance(record, dict):
+            record = {}
+        now = int(time.time())
+        last_award = int(record.get("last_award", 0) or 0)
+        if now - last_award < 45:
+            return
+        level = max(1, int(record.get("level", 1) or 1))
+        xp = max(0, int(record.get("xp", 0) or 0)) + 20
+        leveled_up = False
+        while xp >= level * 100:
+            xp -= level * 100
+            level += 1
+            leveled_up = True
+        record.update({
+            "level": level,
+            "xp": xp,
+            "last_award": now,
+        })
+        await self.bot.db.set_setting(
+            message.guild.id, record_key, record
+        )
+        if not leveled_up:
+            return
+        levels_channel = message.guild.get_channel(
+            int(config.get("levels_channel_id", 0) or 0)
+        )
+        if not isinstance(levels_channel, discord.TextChannel):
+            levels_channel = message.channel
+        embed = discord.Embed(
+            description=(
+                f"🎉 ألف مبروك {message.author.mention}!\n"
+                f"وصلت للمستوى **{level}** في TOP_CRAFT.\n"
+                f"📊 تقدمك للمستوى التالي: **{xp}/{level * 100} XP**"
+            ),
+            colour=discord.Colour(0xE6B94F),
+        )
+        embed.set_thumbnail(url=message.author.display_avatar.url)
+        await levels_channel.send(
+            embed=embed,
+            allowed_mentions=discord.AllowedMentions(
+                users=True, roles=False, everyone=False
+            ),
+        )
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
@@ -5798,6 +5991,9 @@ class GameCommunityCog(commands.Cog):
         minecraft_config = await self.bot.db.get_setting(
             message.guild.id, "minecraft_hub_config", {}
         )
+        if not isinstance(minecraft_config, dict):
+            minecraft_config = {}
+        await self._handle_topcraft_leveling(message, minecraft_config)
         post_channel_id = int(
             minecraft_config.get("server_posts_channel_id", 0) or 0
         ) if isinstance(minecraft_config, dict) else 0
@@ -5838,60 +6034,64 @@ class GameCommunityCog(commands.Cog):
             raise PermissionError("البوت يحتاج صلاحية Manage Channels لإنشاء أقسام Minecraft.")
         layout = [
             (
-                "📌・البداية",
+                "Public",
                 [
-                    ("announcements", "إعلانات-ماينكرافت", "text", "تنبيهات وأخبار مجتمع ماينكرافت."),
-                    ("rules", "القوانين", "text", "قوانين مجتمع ماينكرافت."),
-                    ("server_info", "معلومات-السيرفر", "text", "معلومات وروابط مجتمع ماينكرافت."),
+                    ("rules", "rules 📜", "text", "قوانين سيرفر TOP_CRAFT."),
+                    ("bug_report", "Bug_report 🔧", "text", "بلاغات الأعطال والمشاكل التقنية."),
+                    ("quests", "Quests 📜", "text", "مهام المجتمع وروابط المهام الرسمية."),
+                    ("welcome", "Welcome 👋", "text", "ترحيب الأعضاء الجدد."),
+                    ("memes", "Memes_Minecraft 😂", "text", "ميمز ومقاطع Minecraft."),
+                    ("downloads", "Download_Minecraft 📥", "text", "روابط التحميل المعتمدة."),
+                    ("tiktok", "TKK-TOK 🐏", "text", "مقاطع قصيرة من مجتمع السيرفر."),
+                    ("photo", "photo 📸", "text", "صور الأعضاء ولقطات اللعب."),
+                    ("chat", "CHAt 💬", "text", "الدردشة العامة."),
+                    ("photo_public", "Photo 📸", "text", "مشاركة الصور."),
+                    ("levels", "Levels 📊", "text", "إعلانات المستويات ونقاط النشاط."),
+                    ("chat_english", "Chat_english ▫️", "text", "English chat."),
+                    ("warning", "Warning 🚨", "text", "تنبيهات وقوانين وإشعارات الإدارة."),
+                    ("stage67", "67", "stage", "غرفة فعاليات Stage."),
                 ],
             ),
             (
-                "💬・مجتمع-ماينكرافت",
+                "News service",
                 [
-                    ("chat", "دردشة-ماينكرافت", "text", "دردشة عامة عن Minecraft."),
-                    ("looking_for_players", "ابحث-عن-لاعبين", "text", "ابحث عن لاعبين وفريق للعب."),
-                    ("screenshots", "صور-وفيديو", "text", "شارك لقطاتك ومقاطعك من Minecraft."),
-                    ("builds", "البناء-والتصاميم", "text", "اعرض مبانيك وتصاميمك."),
-                    ("suggestions", "اقتراحات", "text", "اقتراحات تطوير المجتمع."),
-                    ("help", "الدعم-والمساعدة", "text", "مساعدة تقنية وأسئلة Minecraft."),
+                    ("suggestions", "Suggestions 💡", "text", "اقتراحات تطوير السيرفر."),
+                    ("updates", "Updates_تحديثات 📝", "text", "تحديثات TOP_CRAFT الرسمية."),
                 ],
             ),
             (
-                "⛏️・أنماط-ماينكرافت",
+                "Activities",
                 [
-                    ("java", "java-edition", "text", "نقاشات Minecraft Java Edition."),
-                    ("bedrock", "bedrock-edition", "text", "نقاشات Minecraft Bedrock Edition."),
-                    ("mods", "مودات-ومودباكات", "text", "Mods وModpacks والتوافق بينها."),
-                    ("survival", "survival", "text", "نمط Survival والتحديات."),
-                    ("creative", "creative", "text", "نمط Creative والبناء."),
-                    ("skyblock", "skyblock", "text", "SkyBlock والجزر والتحديات."),
-                    ("pvp", "pvp-والقتال", "text", "PvP والساحات والقتال."),
-                    ("redstone", "ريدستون", "text", "Redstone والآلات والأتمتة."),
-                    ("seeds", "seeds-والعوالم", "text", "Seeds والعوالم والاستكشاف."),
+                    ("news", "اخبار-News 📰", "text", "أخبار المجتمع."),
+                    ("marid", "Marid 👻", "text", "فعاليات وأنشطة المجتمع."),
+                    ("game", "game 🎮", "text", "نقاشات الألعاب."),
+                    ("roles", "Roles 🎭", "text", "معلومات الرتب والاختيارات."),
                 ],
             ),
             (
-                "🎨・الإيموجيات-والملصقات",
+                "Ayat - آيات",
                 [
-                    ("emoji_gallery", "معرض-الإيموجيات", "text", "شارك الإيموجيات والرموز التعبيرية المسموح بها."),
-                    ("animated_emojis", "الإيموجيات-المتحركة", "text", "شارك الإيموجيات المتحركة وصور GIF."),
-                    ("sticker_gallery", "معرض-الملصقات", "text", "شارك ملصقات Discord وملصقات Minecraft."),
-                    ("emoji_requests", "طلبات-إيموجي", "text", "اقترح إيموجيات وملصقات جديدة للسيرفر."),
+                    ("control_board", "لوحة التحكم 📦", "text", "قناة إرشادات لوحة التحكم."),
+                    ("quran_text", "القرآن الكريم 📦", "text", "قناة مخصصة لمشاركة التلاوات والآيات."),
+                    ("prayer_times", "موعد-الصلاة", "text", "قناة تذكير بمواعيد الصلاة."),
+                    ("athkar", "أذكار", "text", "أذكار من حصن المسلم."),
+                    ("quran_voice_ayat", "القرآن الكريم 🔊", "voice", ""),
                 ],
             ),
             (
-                "📣・نشر-السيرفرات",
+                "الدعم الفني للسيرفر",
                 [
-                    ("server_posts", "بوست-سيرفرات", "text", "قناة إعلان السيرفرات الرسمية. النشر للمالك والإدارة والناشرين المعتمدين فقط."),
-                    ("server_reviews", "تجارب-السيرفرات", "text", "تقييمات وتجارب اللاعبين مع السيرفرات."),
+                    ("ticket", "Ticket-🎟️", "text", "لوحة فتح التذاكر والدعم الفني."),
                 ],
             ),
             (
-                "🔊・الرومات-الصوتية",
+                "Voice",
                 [
-                    ("voice_1", "لعب-جماعي-1", "voice", ""),
-                    ("voice_2", "لعب-جماعي-2", "voice", ""),
-                    ("voice_help", "مساعدة-صوتية", "voice", ""),
+                    ("music", "Music 🎵", "text", "أوامر وروابط تشغيل الموسيقى."),
+                    ("voice_1", "Voice 1 🔊", "voice", ""),
+                    ("voice_2", "Voice 2 🔊", "voice", ""),
+                    ("afk", "AFK", "voice", ""),
+                    ("quran_voice", "قرآن 🕌", "voice", ""),
                 ],
             ),
         ]
@@ -5924,34 +6124,94 @@ class GameCommunityCog(commands.Cog):
         categories_created = 0
         channels_created = 0
         channels_reused = 0
+        category_objects = {}
+        category_ids = dict(config.get("category_ids", {}))
+        category_aliases = {
+            "Public": ["💬・مجتمع-ماينكرافت", "📌・البداية"],
+            "News service": ["📣・نشر-السيرفرات"],
+            "Activities": ["🎨・الإيموجيات-والملصقات"],
+            "Ayat - آيات": ["Ayat", "🕌・الآيات"],
+            "الدعم الفني للسيرفر": ["04 • SUPPORT", "🎫・الدعم"],
+            "Voice": ["🔊・الرومات-الصوتية"],
+        }
 
-        for category_name, channel_specs in layout:
-            category = discord.utils.get(guild.categories, name=category_name)
+        for raw_category_name, channel_specs in layout:
+            category_name = _topcraft_style_name(raw_category_name)
+            saved_category = guild.get_channel(
+                int(category_ids.get(raw_category_name, 0) or 0)
+            )
+            category = (
+                saved_category
+                if isinstance(saved_category, discord.CategoryChannel)
+                else discord.utils.get(guild.categories, name=category_name)
+            )
+            if category is None:
+                for alias in category_aliases.get(raw_category_name, []):
+                    category = discord.utils.get(guild.categories, name=alias)
+                    if category is not None:
+                        break
             if category is None:
                 try:
                     category = await guild.create_category(
                         category_name,
-                        reason="إعداد مجتمع ماينكرافت بواسطة عقار الرياض",
+                        reason="إعداد قالب TOP_CRAFT المطابق للتصميم المرجعي",
                     )
                     categories_created += 1
                 except (discord.Forbidden, discord.HTTPException) as exc:
-                    problems.append(f"تعذر إنشاء القسم {category_name}: {str(exc)[:100]}")
+                    problems.append(
+                        f"تعذر إنشاء القسم {category_name}: {str(exc)[:100]}"
+                    )
                     continue
+            elif category.name != category_name:
+                try:
+                    await category.edit(
+                        name=category_name,
+                        reason="توحيد اسم القسم مع قالب TOP_CRAFT",
+                    )
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    problems.append(
+                        f"تعذر تحديث اسم القسم {category_name}: {str(exc)[:100]}"
+                    )
+            category_objects[raw_category_name] = category
+            category_ids[raw_category_name] = category.id
 
-            for key, channel_name, channel_type, topic in channel_specs:
+            for key, raw_channel_name, channel_type, topic in channel_specs:
+                channel_name = _topcraft_style_name(raw_channel_name)
                 existing = guild.get_channel(int(channel_ids.get(key, 0) or 0))
                 expected_class = (
                     discord.VoiceChannel if channel_type == "voice"
+                    else discord.StageChannel if channel_type == "stage"
                     else discord.TextChannel
                 )
-                if not isinstance(existing, expected_class) or existing.category_id != category.id:
+                if not isinstance(existing, expected_class):
                     candidates = (
                         category.voice_channels if channel_type == "voice"
+                        else category.stage_channels if channel_type == "stage"
                         else category.text_channels
                     )
-                    existing = discord.utils.get(candidates, name=channel_name)
+                    existing = (
+                        discord.utils.get(candidates, name=channel_name)
+                        or discord.utils.get(candidates, name=raw_channel_name)
+                    )
 
                 if existing is not None:
+                    changes = {}
+                    if existing.name != channel_name:
+                        changes["name"] = channel_name
+                    if existing.category_id != category.id:
+                        changes["category"] = category
+                    if isinstance(existing, discord.TextChannel) and topic and existing.topic != topic:
+                        changes["topic"] = topic[:1024]
+                    if changes:
+                        try:
+                            await existing.edit(
+                                **changes,
+                                reason="تنسيق ونقل روم TOP_CRAFT إلى القالب الجديد",
+                            )
+                        except (discord.Forbidden, discord.HTTPException) as exc:
+                            problems.append(
+                                f"تعذر تنسيق #{channel_name}: {str(exc)[:100]}"
+                            )
                     channels_reused += 1
                     channel_ids[key] = existing.id
                     continue
@@ -5961,19 +6221,28 @@ class GameCommunityCog(commands.Cog):
                         created = await guild.create_voice_channel(
                             channel_name,
                             category=category,
-                            reason="إنشاء رومات لعب ماينكرافت",
+                            reason="إنشاء رومات TOP_CRAFT الصوتية",
+                        )
+                    elif channel_type == "stage":
+                        created = await guild.create_stage_channel(
+                            channel_name,
+                            category=category,
+                            topic=topic[:1024],
+                            reason="إنشاء مسرح فعاليات TOP_CRAFT",
                         )
                     else:
                         created = await guild.create_text_channel(
                             channel_name,
                             category=category,
                             topic=topic[:1024],
-                            reason="إنشاء قناة مجتمع ماينكرافت",
+                            reason="إنشاء قناة TOP_CRAFT",
                         )
                     channel_ids[key] = created.id
                     channels_created += 1
                 except (discord.Forbidden, discord.HTTPException) as exc:
-                    problems.append(f"تعذر إنشاء #{channel_name}: {str(exc)[:100]}")
+                    problems.append(
+                        f"تعذر إنشاء #{channel_name}: {str(exc)[:100]}"
+                    )
 
         posts_channel_id = int(channel_ids.get("server_posts", 0) or 0)
         posts_channel = guild.get_channel(posts_channel_id) if posts_channel_id else None
@@ -6087,9 +6356,147 @@ class GameCommunityCog(commands.Cog):
                 problems.append(f"تعذر نشر دليل بوستات السيرفرات: {str(exc)[:100]}")
 
         config["channels"] = channel_ids
+        config["category_ids"] = category_ids
         config["server_posts_channel_id"] = posts_channel_id
+        config["welcome_channel_id"] = int(channel_ids.get("welcome", 0) or 0)
+        config["levels_channel_id"] = int(channel_ids.get("levels", 0) or 0)
+        config["ticket_channel_id"] = int(channel_ids.get("ticket", 0) or 0)
+        config["levels_enabled"] = True
         config["enabled"] = True
         await self.bot.db.set_setting(guild.id, "minecraft_hub_config", config)
+
+        # Connect the existing ticket and welcome handlers to this TOP_CRAFT layout.
+        rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(rex_config, dict):
+            rex_config = {}
+        support_category = category_objects.get("الدعم الفني للسيرفر")
+        if support_category is not None:
+            rex_config["ticket_category_id"] = support_category.id
+        welcome_channel = guild.get_channel(int(channel_ids.get("welcome", 0) or 0))
+        if isinstance(welcome_channel, discord.TextChannel):
+            rex_config["welcome_channel_id"] = welcome_channel.id
+
+        # Give ticket staff access using existing moderation roles when present.
+        staff_roles = [
+            role for role in guild.roles
+            if not role.is_default()
+            and not role.managed
+            and (
+                role.permissions.administrator
+                or role.permissions.manage_guild
+                or role.permissions.manage_messages
+                or role.permissions.moderate_members
+            )
+        ]
+        if staff_roles:
+            rex_config.setdefault("admin_role_id", staff_roles[0].id)
+        if len(staff_roles) > 1:
+            rex_config.setdefault("moderator_role_id", staff_roles[1].id)
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", rex_config)
+
+        async def upsert_topcraft_panel(channel, setting_key, embed, view=None, file=None):
+            if not isinstance(channel, discord.TextChannel):
+                return
+            old_id = int(config.get(setting_key, 0) or 0)
+            old_message = None
+            if old_id:
+                try:
+                    old_message = await channel.fetch_message(old_id)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    old_message = None
+            if old_message is not None and self.bot.user and old_message.author.id == self.bot.user.id:
+                if file is not None:
+                    await old_message.edit(
+                        embed=embed,
+                        attachments=[file],
+                        view=view,
+                    )
+                else:
+                    await old_message.edit(embed=embed, view=view)
+                saved_message = old_message
+            else:
+                kwargs = {
+                    "embed": embed,
+                    "view": view,
+                    "allowed_mentions": discord.AllowedMentions.none(),
+                }
+                if file is not None:
+                    kwargs["file"] = file
+                saved_message = await channel.send(**kwargs)
+            config[setting_key] = saved_message.id
+            await self.bot.db.set_setting(
+                guild.id, "minecraft_hub_config", config
+            )
+
+        ticket_channel = guild.get_channel(int(channel_ids.get("ticket", 0) or 0))
+        ticket_embed = discord.Embed(
+            title="🎫 TOP_CRAFT | مركز التذاكر",
+            description=(
+                "مرحباً بك في الدعم الفني.\n"
+                "اختر سبب فتح التذكرة من القائمة بالأسفل، وسيفتح لك روم خاص مع فريق الإدارة.\n\n"
+                "🚨 بلاغ لاعب  •  🧰 مشكلة تقنية  •  ⚖️ اعتراض\n"
+                "🛟 مساعدة  •  💡 اقتراح  •  📝 سبب آخر"
+            ),
+            colour=discord.Colour(0x7652D6),
+        )
+        ticket_art = await asyncio.to_thread(
+            _load_topcraft_asset, "topcraft-ticket.jpg.b64"
+        )
+        ticket_file = (
+            discord.File(io.BytesIO(ticket_art), filename="topcraft-ticket.jpg")
+            if ticket_art else None
+        )
+        if ticket_file is not None:
+            ticket_embed.set_image(url="attachment://topcraft-ticket.jpg")
+        ticket_embed.set_footer(text="TOP_CRAFT SUPPORT • PRIVATE TICKETS")
+        await upsert_topcraft_panel(
+            ticket_channel, "ticket_panel_message_id",
+            ticket_embed, TicketPanelView(self.bot), ticket_file
+        )
+
+        if isinstance(welcome_channel, discord.TextChannel):
+            rating_embed = discord.Embed(
+                title="🌟 TOP_CRAFT | تقييم السيرفر",
+                description="نبي نعرف رأيك في تجربتك. اضغط على الزر واختر تقييمك من نجمة إلى خمس نجوم.",
+                colour=discord.Colour(0x7652D6),
+            )
+            rating_embed.set_footer(text="TOP_CRAFT COMMUNITY")
+            await upsert_topcraft_panel(
+                welcome_channel, "rating_panel_message_id",
+                rating_embed, TopCraftRatingView(self.bot)
+            )
+
+        quests_channel = guild.get_channel(int(channel_ids.get("quests", 0) or 0))
+        quests_embed = discord.Embed(
+            title="📜 مهام TOP_CRAFT",
+            description=(
+                "هنا تجد إعلانات المهام والفعاليات.\n"
+                "لفتح مهام Discord الرسمية استخدم [صفحة المهام](https://discord.com/quest-home).\n"
+                "ويمكنك استخدام /orbs لتسجيل مهامك وإنجازاتك يدوياً."
+            ),
+            colour=discord.Colour(0x7652D6),
+        )
+        await upsert_topcraft_panel(
+            quests_channel, "quests_panel_message_id", quests_embed
+        )
+
+        bug_channel = guild.get_channel(int(channel_ids.get("bug_report", 0) or 0))
+        bug_embed = discord.Embed(
+            title="🛠️ TOP_CRAFT | Bug Report",
+            description=(
+                "اكتب وصف المشكلة، والخطوات التي تسببت بها، وأرفق صورة أو فيديو إن أمكن.\n"
+                "للمشاكل الخاصة بحسابك أو عقوباتك افتح تذكرة من روم Ticket."
+            ),
+            colour=discord.Colour(0xD94B55),
+        )
+        await upsert_topcraft_panel(
+            bug_channel, "bug_panel_message_id", bug_embed
+        )
+
+        try:
+            await self.setup_adhkar_channel(guild)
+        except Exception as exc:
+            problems.append(f"لم تكتمل تهيئة قناة الأذكار تلقائياً: {str(exc)[:100]}")
 
         result = (
             "✅ **تم تجهيز مجتمع ماينكرافت في هذا السيرفر.**\n"
