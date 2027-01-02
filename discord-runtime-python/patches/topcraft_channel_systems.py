@@ -520,18 +520,51 @@ class TopCraftQuranRequestView(discord.ui.View):
         channels = config.get("channels", {}) if isinstance(config, dict) else {}
         target_id = int(channels.get("admin_news", 0) or 0)
         target = guild.get_channel(target_id) if target_id else None
+        rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(rex_config, dict):
+            rex_config = {}
+        if not isinstance(target, discord.TextChannel):
+            for fallback_key in ("news_channel_id", "announcements_channel_id", "admin_panel_channel_id", "mod_log_channel_id"):
+                fallback_id = int(rex_config.get(fallback_key, 0) or 0)
+                fallback_channel = guild.get_channel(fallback_id) if fallback_id else None
+                if isinstance(fallback_channel, discord.TextChannel):
+                    target = fallback_channel
+                    break
+        if not isinstance(target, discord.TextChannel):
+            for fallback_name in ("📢・الأخبار", "📰・أخبار الإدارة", "🎛️・لوحة الإدارة", "سجل-الإدارة", "admin-news"):
+                fallback_channel = discord.utils.get(guild.text_channels, name=fallback_name)
+                if isinstance(fallback_channel, discord.TextChannel):
+                    target = fallback_channel
+                    break
+        if not isinstance(target, discord.TextChannel):
+            try:
+                news_builder = globals().get("ensure_rex_news_channel")
+                if callable(news_builder):
+                    target = await news_builder(self.bot, guild)
+            except Exception:
+                self.bot.logger.exception("Could not prepare the REX admin news channel for Quran requests in guild %s", guild.id)
         if isinstance(target, discord.TextChannel):
+            channels["admin_news"] = target.id
+            config["channels"] = channels
+            await self.bot.db.set_setting(guild.id, "minecraft_hub_config", config)
             embed = discord.Embed(
                 title="🕌 طلب تشغيل تلاوة",
                 description=f"طلب {interaction.user.mention} تشغيل التلاوة في غرفة القرآن الصوتية.",
                 colour=discord.Colour(0x176B5B),
                 timestamp=discord.utils.utcnow(),
             )
-            embed.set_footer(text=f"TOP_CRAFT QURAN REQUEST • {interaction.user.id}")
-            await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-            await interaction.response.send_message("✅ تم إرسال طلبك للإدارة.", ephemeral=True)
+            embed.add_field(name="العضو", value=f"{interaction.user} • `{interaction.user.id}`", inline=False)
+            embed.add_field(name="القناة الصوتية", value="غرفة القرآن الكريم", inline=False)
+            embed.set_footer(text=f"مساعد REX • طلب تلاوة • {interaction.user.id}")
+            try:
+                await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.exception("Could not post Quran recitation request in guild %s channel %s", guild.id, target.id)
+                await interaction.response.send_message("تعذر إرسال الطلب. تأكد من أن البوت يستطيع إرسال الرسائل في قناة أخبار الإدارة.", ephemeral=True)
+                return
+            await interaction.response.send_message(f"✅ تم إرسال طلبك للإدارة في {target.mention}.", ephemeral=True)
         else:
-            await interaction.response.send_message("قناة الإدارة غير جاهزة حالياً.", ephemeral=True)
+            await interaction.response.send_message("قناة أخبار الإدارة غير موجودة. أنشئها من لوحة إدارة REX ثم أعد المحاولة.", ephemeral=True)
 
 
 '''
