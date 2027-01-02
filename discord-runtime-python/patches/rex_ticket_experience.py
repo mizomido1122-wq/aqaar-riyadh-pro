@@ -323,6 +323,13 @@ class RexTicketDetailsModal(discord.ui.Modal):
                     read_message_history=True,
                     reason="إظهار قسم التذاكر لفريق الدعم",
                 )
+            for staff_member in staff_members:
+                await category.set_permissions(
+                    staff_member,
+                    view_channel=True,
+                    read_message_history=True,
+                    reason="إظهار قسم التذاكر لمشرفي الدعم",
+                )
             opener_can_view = channel.permissions_for(interaction.user).view_channel
             if not opener_can_view:
                 self.bot.logger.error(
