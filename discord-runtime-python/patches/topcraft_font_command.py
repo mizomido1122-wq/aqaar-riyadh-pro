@@ -622,6 +622,54 @@ if "async def rex_activate_command" not in source:
             )
 
     @commands.Cog.listener()
+    async def on_member_update(
+        self, before: discord.Member, after: discord.Member
+    ):
+        if not self._rex_is_home_guild(after.guild):
+            return
+        changes = []
+        before_roles = {role.id: role for role in before.roles}
+        after_roles = {role.id: role for role in after.roles}
+        added = [role.name for role_id, role in after_roles.items() if role_id not in before_roles]
+        removed = [role.name for role_id, role in before_roles.items() if role_id not in after_roles]
+        if added:
+            changes.append("أضيفت رتب: " + "، ".join(added[:8]))
+        if removed:
+            changes.append("أزيلت رتب: " + "، ".join(removed[:8]))
+        if before.timed_out_until != after.timed_out_until:
+            changes.append("تغيرت حالة Timeout للعضو.")
+        if before.nick != after.nick:
+            changes.append("تم تغيير لقب العضو.")
+        if changes:
+            await self._rex_guardian_log(
+                after.guild,
+                "👤 تعديل عضوية",
+                f"العضو: {after.mention}\n" + "\n".join(changes),
+                0xD4A64A,
+            )
+
+    @commands.Cog.listener()
+    async def on_guild_update(self, before: discord.Guild, after: discord.Guild):
+        if not self._rex_is_home_guild(after):
+            return
+        changes = []
+        if before.name != after.name:
+            changes.append(f"اسم السيرفر: {before.name} ← {after.name}")
+        if before.icon != after.icon:
+            changes.append("تم تغيير أيقونة السيرفر.")
+        if before.banner != after.banner:
+            changes.append("تم تغيير بانر السيرفر.")
+        if before.verification_level != after.verification_level:
+            changes.append("تم تغيير مستوى التحقق.")
+        if changes:
+            await self._rex_guardian_log(
+                after,
+                "🏰 تعديل إعدادات السيرفر",
+                "\n".join(changes),
+                0xD4A64A,
+            )
+
+    @commands.Cog.listener()
     async def on_member_ban(self, guild: discord.Guild, user: discord.User):
         if not self._rex_is_home_guild(guild):
             return
