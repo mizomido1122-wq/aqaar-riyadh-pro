@@ -1051,23 +1051,28 @@ replace_once(
     "TOPCRAFT ticket rating after attached transcript",
 )
 
-replace_once(
-'''            welcome_text = (
-                f"👋 يا هلا {member.mention}!\\\\n"
-                f"💜 نورت سيرفر **{server_display_name}**.\\\\n"
-                "🎮 نتمنى لك وقتًا ممتعًا!\\\\n\\\\n"
+# Restore the classic welcome text independently of the exact wording already in the source.
+# The member's avatar and display name remain part of the animated image above.
+welcome_block = r'''            welcome_text = (
+                f"👋 يا هلا {member.mention}!\n"
+                f"💜 نورت سيرفر **{server_display_name}**.\n"
+                "🎮 نتمنى لك وقتًا ممتعًا!\n\n"
                 f"🏆 أنت العضو رقم **{member_number}**."
-            )
-''',
-'''            welcome_text = (
-                f"👋 يا هلا {member.mention}!\\n"
-                f"💜 نورت سيرفر **{server_display_name}**.\\n"
-                "🎮 نتمنى لك وقتًا ممتعًا!\\n\\n"
-                f"🏆 أنت العضو رقم **{member_number}**."
-            )
-''',
-    "TOPCRAFT personalized welcome text",
-)
+            )'''
+welcome_pattern = r"(?ms)^ {12}welcome_text = \(\n.*?^ {12}\)"
+welcome_matches = list(re.finditer(welcome_pattern, source))
+if len(welcome_matches) != 1:
+    raise RuntimeError(
+        "TOPCRAFT welcome text location mismatch: "
+        f"expected one welcome_text block, found {len(welcome_matches)}"
+    )
+welcome_match = welcome_matches[0]
+if welcome_match.group(0) != welcome_block:
+    source = (
+        source[:welcome_match.start()]
+        + welcome_block
+        + source[welcome_match.end():]
+    )
 
 path.write_text(source, encoding="utf-8")
 print("Applied TOPCRAFT welcome, ticket, channel layout, and leveling features.")
