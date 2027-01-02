@@ -165,10 +165,16 @@ class TopCraftReportView(discord.ui.View):
         super().__init__(timeout=None)
         self.bot = bot
         self.kind = kind
+        button = discord.ui.Button(
+            label="إرسال بلاغ",
+            style=discord.ButtonStyle.danger,
+            emoji="🚨",
+            custom_id=f"topcraft:report:{kind}",
+        )
+        button.callback = self.report
+        self.add_item(button)
 
-    @discord.ui.button(label="إرسال بلاغ", style=discord.ButtonStyle.danger,
-                       emoji="🚨", custom_id="topcraft:report:open")
-    async def report(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def report(self, interaction: discord.Interaction):
         await interaction.response.send_modal(TopCraftReportModal(self.bot, self.kind))
 
 
