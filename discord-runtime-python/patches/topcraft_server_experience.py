@@ -741,7 +741,7 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
             )
         except (TypeError, ValueError):
             levels_channel_id = 0
-        if not levels_channel_id or message.channel.id == levels_channel_id:
+        if levels_channel_id and message.channel.id == levels_channel_id:
             return
         allowed_xp_keys = (
             "public_chat", "photo", "english_chat", "memes",
@@ -797,6 +797,32 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
                     self.bot.logger.exception(
                         "Could not announce TOPCRAFT level-up for member %s", member.id
                     )
+
+            level_dm = discord.Embed(
+                title=f"🎉 تهانينا! وصلت للمستوى {level} في سيرفر REX",
+                description=(
+                    f"مبروك يا **{discord.utils.escape_markdown(member.display_name)}**!\n"
+                    "استمر بالمشاركة والتفاعل، فكل مستوى جديد يفتح لك إنجازاً جديداً."
+                ),
+                colour=discord.Colour(0xD4A64A),
+            )
+            level_dm.add_field(
+                name="خبرتك الحالية",
+                value=f"{total_xp:,} XP",
+                inline=True,
+            )
+            level_dm.add_field(
+                name="تقدمك للمستوى التالي",
+                value=f"{xp}/{100 + level * 50} XP",
+                inline=True,
+            )
+            level_dm.set_footer(text="REX • نظام المستويات")
+            try:
+                await member.send(embed=level_dm)
+            except (discord.Forbidden, discord.HTTPException):
+                self.bot.logger.info(
+                    "TOPCRAFT level-up DM unavailable for member %s", member.id
+                )
 
 '''
 on_message_anchor = '''    @commands.Cog.listener()
@@ -884,6 +910,24 @@ replace_once(
                         users=True, roles=False, everyone=False
                     ),
                 )
+                try:
+                    await member.send(
+                        content=welcome_text,
+                        embed=card.copy(),
+                        file=discord.File(
+                            io.BytesIO(welcome_art), filename=image_filename
+                        ),
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    self.bot.logger.info(
+                        "REX animated welcome DM sent for member %s in guild %s",
+                        member.id, member.guild.id,
+                    )
+                except (discord.Forbidden, discord.HTTPException):
+                    self.bot.logger.info(
+                        "REX animated welcome DM unavailable for member %s; public welcome was sent",
+                        member.id,
+                    )
 ''',
     "public personalized welcome card",
 )
@@ -1012,9 +1056,9 @@ replace_once(
             )
 ''',
 '''            welcome_text = (
-                "✨ أهلاً بك يا سايبر أليكس!\\n"
+                f"✨ أهلاً بك في سيرفر REX يا {discord.utils.escape_markdown(member.display_name)}!\\n"
                 "💜 نورت المكان، ووجودك بيننا يضيف له حياة.\\n"
-                "🎮 تعرّف على الأصدقاء، وابدأ رحلتك، وصنع أجمل الذكريات!\\n\\n"
+                "🎮 شاركنا اللعب وتعرّف على الأعضاء وابدأ رحلتك!\\n\\n"
                 f"🏆 أنت العضو رقم **{member_number}**."
             )
 ''',
