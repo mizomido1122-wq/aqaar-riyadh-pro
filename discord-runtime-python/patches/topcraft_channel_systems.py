@@ -630,6 +630,9 @@ replace_once(
         self.bot.add_view(TopCraftAdminPostView(self.bot, "updates"))
         self.bot.add_view(TopCraftAdminPostView(self.bot, "admin_news"))
         self.bot.add_view(TopCraftPrayerTimesView(self.bot))
+        self.bot.add_view(TopCraftScamReportView(self.bot))
+        self.bot.add_view(TopCraftMusicView(self.bot))
+        self.bot.add_view(TopCraftQuranRequestView(self.bot))
 ''',
     "persistent channel views",
 )
@@ -654,16 +657,16 @@ panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "
             ("levels", "levels", "🏆 نظام المستويات", "اكسب XP من المشاركة في الدردشة والقنوات المسموح بها. افتح اللوحة لمعرفة مستواك وترتيبك.", TopCraftLevelsView(self.bot), True),
             ("chat_english", "chat_english", "🇬🇧 English Chat", "Use this room for English conversations. Be respectful and keep messages on topic.", None, False),
             ("warning", "warning", "🚨 التنبيهات", "اقرأ التنبيهات والتزم بالقوانين. للإبلاغ عن مخالفة أو رابط مشبوه افتح تذكرة خاصة.", TopCraftBugReportView(self.bot), True),
-            ("scams", "scams", "🕵️ بلاغات الاحتيال", "لا تفتح الروابط المشبوهة. استخدم الزر لفتح بلاغ خاص لفريق الدعم.", TopCraftBugReportView(self.bot), True),
+            ("scams", "scams", "🕵️ بلاغات الاحتيال", "لا تفتح الروابط المشبوهة. استخدم الزر لإرسال بلاغ خاص إلى سجل الإدارة.", TopCraftScamReportView(self.bot), True),
             ("suggestions", "suggestions", "💡 الاقتراحات", "أرسل فكرتك من الزر. تظهر الاقتراحات هنا للتصويت 👍 أو 👎.", TopCraftSuggestionsView(self.bot), True),
             ("updates", "updates", "📝 تحديثات TOP_CRAFT", "الإدارة تنشر هنا التحديثات الرسمية. زر النشر مخصص لمالك السيرفر والإدارة.", TopCraftAdminPostView(self.bot, "updates"), True),
             ("admin_news", "admin_news", "📰 أخبار الإدارة", "إعلانات وإشعارات الإدارة. النشر متاح لمالك السيرفر والإدارة فقط.", TopCraftAdminPostView(self.bot, "admin_news"), True),
-            ("marid", "marid", "🧟 Marid", "استخدم هذا الروم لأسئلة المجتمع ومساعدة البوت. اذكر اسم اللعبة أو المشكلة بوضوح.", None, False),
+            ("marid", "marid", "🧟 Marid • مركز المساعدة", "استخدم الزر لفتح طلب مساعدة خاص مع فريق الدعم، واكتب المشكلة بوضوح.", TopCraftBugReportView(self.bot), True),
             ("prayer_times", "prayer_times", "🕌 موعد الصلاة", "يمكن للإدارة تحديث جدول مواقيت الصلاة من الزر. هذا جدول يدوي وليس جلباً تلقائياً للمواقيت.", TopCraftPrayerTimesView(self.bot), True),
             ("game", "game", "🎮 البحث عن لاعبين", "أنشئ طلباً للبحث عن فريق وحدد نسختك ونوع اللعب الذي تفضله.", TopCraftGameView(), False),
             ("roles", "roles", "🎭 رتب اللاعبين", "اختر نسخة Minecraft وجهازك واهتماماتك لتظهر للأعضاء الآخرين.", TopCraftRoleSelectView(self.bot), True),
-            ("music_panel", "music_panel", "🎵 نظام الموسيقى", "ادخل إحدى الغرف الصوتية، ثم استخدم أوامر الموسيقى الظاهرة في /help. اجعل طلبات التشغيل في هذا الروم فقط.", None, False),
-            ("ayat_control", "ayat_control", "📦 لوحة آيات", "قسم القرآن والأذكار. قناة الأذكار تنشر محتوى من حصن المسلم عند نجاح الاتصال بالمصدر.", None, True),
+            ("music_panel", "music_panel", "🎵 نظام الموسيقى", "ادخل إحدى الغرف الصوتية ثم اضغط الزر لعرض أوامر الموسيقى المسجلة فعلياً في البوت.", TopCraftMusicView(self.bot), True),
+            ("ayat_control", "ayat_control", "📦 لوحة آيات", "اطلب من الإدارة تشغيل التلاوة في غرفة القرآن الصوتية عبر الزر. النشر الصوتي يبدأه مسؤول السيرفر.", TopCraftQuranRequestView(self.bot), True),
         ]
 
         read_only_keys = {
