@@ -11,21 +11,30 @@ method = r'''
 
         # Only create the public entry point in a server that already has the REX
         # community layout. Do not add ticket channels to unrelated guilds.
-        category_id = int(
-            rex_config.get("community_category_id")
-            or hub_config.get("community_category_id")
-            or 0
+        # Prefer the dedicated REX community category shown in the server layout
+        # over a generic "المجتمع" category that may also exist in the same guild.
+        category = next(
+            (
+                item for item in guild.categories
+                if (
+                    "rex" in item.name.casefold()
+                    and ("المجتمع" in item.name.casefold() or "community" in item.name.casefold())
+                )
+            ),
+            None,
         )
-        category = guild.get_channel(category_id) if category_id else None
+        if not isinstance(category, discord.CategoryChannel):
+            category_id = int(
+                rex_config.get("community_category_id")
+                or hub_config.get("community_category_id")
+                or 0
+            )
+            category = guild.get_channel(category_id) if category_id else None
         if not isinstance(category, discord.CategoryChannel):
             category = next(
                 (
                     item for item in guild.categories
-                    if (
-                        "المجتمع" in item.name.casefold()
-                        or "community" in item.name.casefold()
-                        or ("rex" in item.name.casefold() and "ticket" not in item.name.casefold())
-                    )
+                    if ("المجتمع" in item.name.casefold() or "community" in item.name.casefold())
                 ),
                 None,
             )
@@ -54,7 +63,10 @@ method = r'''
             except (TypeError, ValueError):
                 channel_id = 0
             candidate = guild.get_channel(channel_id) if channel_id else None
-            if isinstance(candidate, discord.TextChannel):
+            if (
+                isinstance(candidate, discord.TextChannel)
+                and candidate.category_id == category.id
+            ):
                 panel_channel = candidate
                 break
 
@@ -65,7 +77,7 @@ method = r'''
             )
             panel_channel = next(
                 (
-                    item for item in guild.text_channels
+                    item for item in category.text_channels
                     if not str(item.topic or "").startswith("rex-ticket:")
                     and any(name in item.name.casefold() for name in panel_names)
                 ),
