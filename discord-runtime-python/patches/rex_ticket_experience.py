@@ -204,6 +204,14 @@ class RexTicketDetailsModal(discord.ui.Modal):
         if existing is not None:
             # Repair a legacy ticket whose private-room overwrite was not saved correctly.
             try:
+                # Reveal the parent category to this member as well; the child
+                # ticket channels remain private because each has its own deny.
+                await category.set_permissions(
+                    interaction.user,
+                    view_channel=True,
+                    read_message_history=True,
+                    reason="إظهار قسم التذاكر لصاحب التذكرة",
+                )
                 await existing.set_permissions(
                     interaction.user,
                     view_channel=True,
@@ -293,6 +301,12 @@ class RexTicketDetailsModal(discord.ui.Modal):
             )
             # Apply the opener's overwrite again after creation. This also repairs
             # category inheritance edge cases and makes visibility independent of cache.
+            await category.set_permissions(
+                interaction.user,
+                view_channel=True,
+                read_message_history=True,
+                reason="إظهار قسم التذاكر لصاحب التذكرة",
+            )
             await channel.set_permissions(
                 interaction.user,
                 view_channel=True,
@@ -302,6 +316,13 @@ class RexTicketDetailsModal(discord.ui.Modal):
                 embed_links=True,
                 reason="منح صاحب التذكرة صلاحية رؤية الروم",
             )
+            for staff_role in roles:
+                await category.set_permissions(
+                    staff_role,
+                    view_channel=True,
+                    read_message_history=True,
+                    reason="إظهار قسم التذاكر لفريق الدعم",
+                )
             opener_can_view = channel.permissions_for(interaction.user).view_channel
             if not opener_can_view:
                 self.bot.logger.error(
