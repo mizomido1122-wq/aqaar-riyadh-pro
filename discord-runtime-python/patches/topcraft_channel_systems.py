@@ -467,15 +467,6 @@ replace_once(
 )
 
 replace_once(
-'''                    ("prayer_times", "موعد-الصلاة", "text", "مواعيد الصلاة."),
-''',
-'''                    ("prayer_times", "موعد-الصلاة", "text", "مواعيد الصلاة."),
-                    ("athkar", "أذكار", "text", "أذكار يومية من حصن المسلم."),
-''',
-    "adhkar channel",
-)
-
-replace_once(
 '''                if "البداية والتعريف" in item.name
                 or "START HERE" in item.name.upper()
 ''',
