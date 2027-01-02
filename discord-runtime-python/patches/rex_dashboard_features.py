@@ -308,7 +308,7 @@ new_tail=r'''                            embed=card.copy(),
                         )'''
 s=rep(s,old_tail,new_tail,"DM welcome indentation")
 pattern = re.compile(
-    r'await old_message\\.delete\\(\\s*reason="Replace old static adhkar board with scheduled photo cards"\\s*\\)'
+    r'await old_message\.delete\(\s*reason="Replace old static adhkar board with scheduled photo cards"\s*\)'
 )
 s, _ = pattern.subn("await old_message.delete()", s, count=1)
 
