@@ -112,20 +112,65 @@ once(
 
 quran_methods = r'''    async def _start_rex_quran_player(self, guild: discord.Guild) -> bool:
         hub = await self.bot.db.get_setting(guild.id, "minecraft_hub_config", {})
-        hub = hub if isinstance(hub, dict) else {}
-        channels = hub.get("channels", {}) if isinstance(hub.get("channels"), dict) else {}
-        channel_id = int(channels.get("quran", 0) or hub.get("quran_voice_channel_id", 0) or 0)
-        voice_channel = guild.get_channel(channel_id) if channel_id else None
-        if not isinstance(voice_channel, discord.VoiceChannel):
+        hub = dict(hub) if isinstance(hub, dict) else {}
+        rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        rex_config = rex_config if isinstance(rex_config, dict) else {}
+
+        candidate_ids = []
+        keys = ("quran", "quran_voice", "quran_voice_channel_id", "quran_voice_id", "quran_channel_id")
+        for config in (hub, rex_config):
+            channels = config.get("channels", {})
+            channels = channels if isinstance(channels, dict) else {}
+            for key in keys:
+                value = channels.get(key) or config.get(key)
+                try:
+                    channel_id = int(value or 0)
+                except (TypeError, ValueError):
+                    channel_id = 0
+                if channel_id and channel_id not in candidate_ids:
+                    candidate_ids.append(channel_id)
+
+        voice_channel = None
+        for channel_id in candidate_ids:
+            candidate = guild.get_channel(channel_id)
+            if isinstance(candidate, discord.VoiceChannel):
+                voice_channel = candidate
+                break
+        if voice_channel is None:
+            voice_channel = next(
+                (
+                    channel for channel in guild.voice_channels
+                    if any(word in channel.name.casefold() for word in ("القرآن", "القران", "quran"))
+                ),
+                None,
+            )
+        if voice_channel is None:
+            self.bot.logger.warning(
+                "REX Quran auto-start skipped: no Quran voice room found in guild %s",
+                guild.id,
+            )
             return False
-        if not hub.get("quran_autoplay_enabled", True):
+        if hub.get("quran_autoplay_enabled") is False:
+            self.bot.logger.info("REX Quran autoplay is disabled in guild %s", guild.id)
             return False
+
+        channels = hub.get("channels", {})
+        channels = dict(channels) if isinstance(channels, dict) else {}
+        if int(channels.get("quran", 0) or 0) != voice_channel.id:
+            channels["quran"] = voice_channel.id
+            hub["channels"] = channels
+            await self.bot.db.set_setting(guild.id, "minecraft_hub_config", hub)
+
         old = self._quran_tasks.get(guild.id)
         if old is not None and not old.done():
-            old.cancel()
+            return True
         self._quran_tasks[guild.id] = asyncio.create_task(
             self._rex_quran_player_loop(guild.id, voice_channel.id),
             name=f"rex-quran-{guild.id}",
+        )
+        self.bot.logger.info(
+            "REX Quran auto-start queued guild=%s channel=%s",
+            guild.id, voice_channel.id,
         )
         return True
 
@@ -245,16 +290,22 @@ if "async def _rex_quran_player_loop" not in s:
         raise RuntimeError("REX on_ready anchor is missing or ambiguous")
     s = s.replace(on_ready_marker, quran_methods + on_ready_marker, 1)
 
-# Automatically restart playback after Railway restarts, when a Quran voice room exists.
-prayer_restore = '                await self._start_rex_prayer_scheduler(guild)\n'
-if "await self._start_rex_quran_player(guild)" not in s:
-    if prayer_restore not in s:
-        raise RuntimeError("REX prayer startup anchor missing")
-    s = s.replace(
-        prayer_restore,
-        prayer_restore + '                await self._start_rex_quran_player(guild)\n',
-        1,
-    )
+# Restore Quran playback in every connected guild, before any home-guild-only work.
+ready_pos = s.find(on_ready_marker)
+loop_anchor = "        for guild in self.bot.guilds:\n"
+loop_pos = s.find(loop_anchor, ready_pos)
+if ready_pos < 0 or loop_pos < 0:
+    raise RuntimeError("Could not locate the GameCommunityCog on_ready guild loop")
+startup_block = (
+    "            # REX Quran auto-start scan: all guilds, not only the home guild.\n"
+    "            try:\n"
+    "                await self._start_rex_quran_player(guild)\n"
+    "            except Exception:\n"
+    "                self.bot.logger.exception(\\"Could not restore REX Quran playback in guild %s\\", guild.id)\n"
+)
+if "REX Quran auto-start scan: all guilds" not in s:
+    insert_at = loop_pos + len(loop_anchor)
+    s = s[:insert_at] + startup_block + s[insert_at:]
 
 path.write_text(s, encoding="utf-8")
 print("REX continuous Quran audio and persistent playback controls applied.")
