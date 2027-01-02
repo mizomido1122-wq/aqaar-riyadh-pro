@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 path = Path("/app/aqaar/cogs/game_community.py")
 source = path.read_text(encoding="utf-8")
@@ -25,6 +26,18 @@ def _topcraft_shape_arabic(value: str) -> str:
         return get_display(arabic_reshaper.reshape(value))
     except Exception:
         return value
+
+
+_TOPCRAFT_CHANNEL_FONT = str.maketrans({
+    **{chr(97 + i): chr(0x1D68A + i) for i in range(26)},
+    **{chr(65 + i): chr(0x1D670 + i) for i in range(26)},
+    **{chr(48 + i): chr(0x1D7F6 + i) for i in range(10)},
+})
+
+
+def _topcraft_style_channel_name(value: str) -> str:
+    """Apply the monospaced Unicode lettering used in the reference channel list."""
+    return str(value).translate(_TOPCRAFT_CHANNEL_FONT)
 
 
 def make_minecraft_welcome_background(size=(900, 600)) -> bytes:
@@ -157,6 +170,105 @@ def make_topcraft_ticket_banner(size=(1000, 544)) -> bytes:
     d.line((w*.58,h*.98,w*.68,h*.80), fill=(111,74,43,255), width=16)
     d.line((w*.65,h*.81,w*.73,h*.76), fill=(58,179,167,255), width=17)
     out = io.BytesIO()
+
+
+class TopCraftApplicationView(discord.ui.View):
+    def __init__(self, bot):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="تقديم",
+        emoji="📝",
+        style=discord.ButtonStyle.primary,
+        custom_id="topcraft:ticket:apply",
+    )
+    async def apply(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            "اختر نوع التقديم أو الدعم من القائمة:",
+            view=TicketPanelView(self.bot),
+            ephemeral=True,
+        )
+
+
+class TopCraftTicketRatingModal(discord.ui.Modal, title="تقييم خدمة TOPCRAFT"):
+    rating = discord.ui.TextInput(
+        label="التقييم من 1 إلى 5",
+        placeholder="اكتب رقماً من 1 إلى 5",
+        max_length=1,
+    )
+    comment = discord.ui.TextInput(
+        label="ملاحظتك (اختياري)",
+        style=discord.TextStyle.paragraph,
+        required=False,
+        max_length=400,
+    )
+
+    def __init__(self, bot, guild_id: int):
+        super().__init__(timeout=300)
+        self.bot = bot
+        self.guild_id = guild_id
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            score = int(str(self.rating.value).strip())
+        except (TypeError, ValueError):
+            score = 0
+        if not 1 <= score <= 5:
+            await interaction.response.send_message(
+                "اكتب رقماً من 1 إلى 5.", ephemeral=True
+            )
+            return
+        hub_config = await self.bot.db.get_setting(
+            self.guild_id, "minecraft_hub_config", {}
+        )
+        rex_config = await self.bot.db.get_setting(
+            self.guild_id, "rex_setup_config", {}
+        )
+        config = {}
+        if isinstance(hub_config, dict):
+            config.update(hub_config)
+        if isinstance(rex_config, dict):
+            config.update(rex_config)
+        guild = self.bot.get_guild(self.guild_id)
+        channel_id = int(config.get("mod_log_channel_id", 0) or 0)
+        log_channel = guild.get_channel(channel_id) if guild and channel_id else None
+        if isinstance(log_channel, discord.TextChannel):
+            embed = discord.Embed(
+                title="⭐ تقييم تذكرة TOPCRAFT",
+                description=(
+                    f"العضو: {interaction.user.mention}\\n"
+                    f"التقييم: {'⭐' * score} ({score}/5)\\n"
+                    f"الملاحظة: {str(self.comment.value).strip() or 'بدون ملاحظة'}"
+                ),
+                colour=discord.Colour(0xD4A64A),
+            )
+            await log_channel.send(
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        await interaction.response.send_message(
+            "شكراً لك! تم تسجيل تقييمك.", ephemeral=True
+        )
+
+
+class TopCraftTicketRatingView(discord.ui.View):
+    def __init__(self, bot, guild_id: int):
+        super().__init__(timeout=86400)
+        self.bot = bot
+        self.guild_id = guild_id
+
+    @discord.ui.button(
+        label="تقييم",
+        emoji="⭐",
+        style=discord.ButtonStyle.primary,
+        custom_id="topcraft:ticket:rate",
+    )
+    async def rate(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(
+            TopCraftTicketRatingModal(self.bot, self.guild_id)
+        )
+
     image.save(out, format="PNG", optimize=True)
     return out.getvalue()
 '''
@@ -246,6 +358,19 @@ new_layout = '''        layout = [
         ]
 
 '''
+new_layout = re.sub(
+    r'(\("[^"]+",\s*)"([^"]+)"(\s*,\s*"(?:text|voice|stage)"\s*,)',
+    lambda match: (
+        match.group(1)
+        + (
+            f"_topcraft_style_channel_name({match.group(2)!r})"
+            if not match.group(2).strip().isdigit()
+            else repr(match.group(2))
+        )
+        + match.group(3)
+    ),
+    new_layout,
+)
 source = source[:layout_start] + new_layout + source[config_start:]
 
 # Add support role creation without granting it elevated Discord permissions.
@@ -415,6 +540,8 @@ ticket_setup_block = '''        support_category = discord.utils.get(
             config["welcome_channel_id"] = channel_ids["welcome"]
         if "levels" in channel_ids:
             config["levels_channel_id"] = channel_ids["levels"]
+        if "admin_news" in channel_ids:
+            config["mod_log_channel_id"] = channel_ids["admin_news"]
         config["levels_enabled"] = True
 
         # Mirror the read-only announcement channels in the supplied server layout.
@@ -483,6 +610,29 @@ ticket_setup_block = '''        support_category = discord.utils.get(
                         view=TicketPanelView(self.bot),
                     )
                 config["ticket_panel_message_id"] = panel_message.id
+                apply_embed = discord.Embed(
+                    title="TOP_CRAFT 🛠️",
+                    description="اضغط على الزر لفتح التقديم أو طلب المساعدة.",
+                    colour=discord.Colour(0xD4A64A),
+                )
+                apply_message = None
+                apply_id = int(config.get("ticket_apply_message_id", 0) or 0)
+                if apply_id:
+                    try:
+                        apply_message = await ticket_channel.fetch_message(apply_id)
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError):
+                        apply_message = None
+                if apply_message is not None:
+                    await apply_message.edit(
+                        embed=apply_embed,
+                        view=TopCraftApplicationView(self.bot),
+                    )
+                else:
+                    apply_message = await ticket_channel.send(
+                        embed=apply_embed,
+                        view=TopCraftApplicationView(self.bot),
+                    )
+                config["ticket_apply_message_id"] = apply_message.id
             except discord.HTTPException:
                 self.bot.logger.exception(
                     "Could not publish TOPCRAFT ticket panel in guild %s", guild.id
@@ -490,6 +640,13 @@ ticket_setup_block = '''        support_category = discord.utils.get(
 
 '''
 replace_once(ticket_setup_anchor, ticket_setup_block + ticket_setup_anchor, "TOPCRAFT ticket panel")
+
+replace_once(
+    '        self.bot.add_view(TicketPanelView(self.bot))\n',
+    '        self.bot.add_view(TicketPanelView(self.bot))\n'
+    '        self.bot.add_view(TopCraftApplicationView(self.bot))\n',
+    "TOPCRAFT application button view",
+)
 
 # Persist a separate XP score per member, with a one-minute message cooldown.
 replace_once(
@@ -520,6 +677,17 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
             levels_channel_id = 0
         if not levels_channel_id or message.channel.id == levels_channel_id:
             return
+        allowed_xp_keys = (
+            "public_chat", "photo", "english_chat", "memes",
+            "tkk_tok", "photo_main", "suggestions", "game",
+        )
+        allowed_xp_ids = {
+            int(channels.get(key, 0) or 0)
+            for key in allowed_xp_keys
+            if int(channels.get(key, 0) or 0) > 0
+        }
+        if allowed_xp_ids and message.channel.id not in allowed_xp_ids:
+            return
         now = time.monotonic()
         cooldown_key = (guild.id, member.id)
         if now - self._level_cooldowns.get(cooldown_key, 0.0) < 60:
@@ -534,13 +702,13 @@ level_handler = '''    async def _handle_topcraft_levels(self, message: discord.
         if not isinstance(current, dict):
             current = {}
         try:
-            level = max(1, int(current.get("level", 1)))
+            level = max(0, int(current.get("level", 0)))
             xp = max(0, int(current.get("xp", 0))) + 15
             total_xp = max(0, int(current.get("total_xp", 0))) + 15
         except (TypeError, ValueError):
-            level, xp, total_xp = 1, 15, 15
+            level, xp, total_xp = 0, 15, 15
         previous_level = level
-        while xp >= (100 + (level - 1) * 50):
+        while xp >= (100 + level * 50):
             xp -= 100 + (level - 1) * 50
             level += 1
         progress[user_key] = {
@@ -727,6 +895,28 @@ replace_once(
             async for candidate in channel.history(
 ''',
     "ticket delayed reply staff config",
+)
+
+replace_once(
+'''                    "✅ تم حذف غرفة التذكرة وحفظ نسخة المحادثة في سجل الإدارة.",
+                    ephemeral=True,
+''',
+'''                    "✅ تم حفظ نسخة المحادثة. قيّم تجربتك مع TOPCRAFT:",
+                    view=TopCraftTicketRatingView(self.bot, interaction.guild_id),
+                    ephemeral=True,
+''',
+    "TOPCRAFT ticket rating after logged transcript",
+)
+replace_once(
+'''                    file=discord.File(transcript, filename=f"{channel.name}-transcript.txt"),
+                    ephemeral=True,
+''',
+'''                    file=discord.File(transcript, filename=f"{channel.name}-transcript.txt"),
+                    content="قيّم تجربتك مع TOPCRAFT:",
+                    view=TopCraftTicketRatingView(self.bot, interaction.guild_id),
+                    ephemeral=True,
+''',
+    "TOPCRAFT ticket rating after attached transcript",
 )
 
 path.write_text(source, encoding="utf-8")
