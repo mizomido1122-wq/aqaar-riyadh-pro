@@ -117,46 +117,64 @@ if "async def rex_activate_command" not in source:
         home_id = self._rex_home_guild_id()
         return bool(guild is not None and home_id and guild.id == home_id)
 
+    async def _rex_is_authorized_manager(
+        self, guild: discord.Guild, user: discord.abc.User
+    ) -> bool:
+        if user.id == guild.owner_id:
+            return True
+        if isinstance(user, discord.Member):
+            permissions = user.guild_permissions
+            if permissions.administrator or permissions.manage_guild:
+                return True
+            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+            config = config if isinstance(config, dict) else {}
+            allowed_role_ids = {
+                int(config.get("owner_role_id", 0) or 0),
+                int(config.get("admin_role_id", 0) or 0),
+            }
+            if any(role.id in allowed_role_ids for role in user.roles):
+                return True
+        return False
+
     async def _rex_global_app_command_check(self, interaction: discord.Interaction) -> bool:
-        command_name = getattr(interaction.command, "name", "")
+        command_name = (
+            getattr(interaction.command, "name", "")
+            or str((interaction.data or {}).get("name", ""))
+        )
+        # Orbs is a personal DM feature and must remain usable before/without server activation.
+        if command_name == "orbs":
+            return True
+
         guild = interaction.guild
         home_id = self._rex_home_guild_id()
 
         if command_name == "rex-activate":
             if guild is None:
                 await interaction.response.send_message(
-                    "فعّل مساعد REX من داخل السيرفر الذي تملكه.", ephemeral=True
+                    "شغّل /rex-activate من داخل السيرفر الذي تديره.", ephemeral=True
                 )
                 return False
-            if interaction.user.id != guild.owner_id:
+            if not await self._rex_is_authorized_manager(guild, interaction.user):
                 await interaction.response.send_message(
-                    "تفعيل مساعد REX متاح لمالك السيرفر الأصلي فقط.", ephemeral=True
+                    "يحتاج التفعيل إلى مالك السيرفر أو عضو يملك Administrator أو Manage Server أو رتبة إدارة REX المعتمدة.",
+                    ephemeral=True,
                 )
                 return False
             if home_id is not None and home_id != guild.id:
                 await interaction.response.send_message(
-                    "مساعد REX مربوط بسيرفر آخر بالفعل. لن أنقل القفل تلقائياً.",
+                    "مساعد REX مربوط بسيرفر آخر بالفعل. لم أغيّر الارتباط.",
                     ephemeral=True,
                 )
                 return False
             return True
 
-        if home_id is None:
+        if guild is None or home_id is None or guild.id != home_id:
             await interaction.response.send_message(
-                "مساعد REX غير مفعّل بعد. مالك السيرفر يشغّل /rex-activate أولاً.",
-                ephemeral=True,
-            )
-            return False
-        if guild is None or guild.id != home_id:
-            await interaction.response.send_message(
-                "هذا البوت مخصص لسيرفر REX المحدد فقط، وأوامره معطلة هنا.",
+                "هذا الأمر متاح داخل سيرفر مساعد REX المحدد فقط.",
                 ephemeral=True,
             )
             return False
         return True
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return await self._rex_global_app_command_check(interaction)
 
     async def _rex_global_prefix_command_check(self, ctx) -> bool:
         guild = getattr(ctx, "guild", None)
@@ -176,19 +194,25 @@ if "async def rex_activate_command" not in source:
     ) -> None:
         guild = interaction.guild
         command_name = getattr(interaction.command, "qualified_name", "unknown")
+        self.bot.logger.warning(
+            "Application command %s was blocked or failed: %s: %s",
+            command_name, type(error).__name__, str(error)[:1200],
+        )
         if self._rex_is_home_guild(guild):
             await self._rex_guardian_log(
                 guild,
-                "⚠️ خطأ في أمر مساعد REX",
-                f"الأمر: {command_name}\nنوع الخطأ: {type(error).__name__}\nالتفاصيل: {str(error)[:1800]}",
+                "⚠️ تعذّر تنفيذ أمر",
+                f"الأمر: {command_name}\nنوع الخطأ: {type(error).__name__}\nالتفاصيل: {str(error)[:1600]}",
                 0xD94B55,
             )
-        response = "تعذر تنفيذ الأمر. سجّلت الخطأ ليتمكن مالك السيرفر من مراجعته."
+        # A failed check may already have sent a useful permission explanation.
+        if interaction.response.is_done():
+            return
         try:
-            if interaction.response.is_done():
-                await interaction.followup.send(response, ephemeral=True)
-            else:
-                await interaction.response.send_message(response, ephemeral=True)
+            await interaction.response.send_message(
+                f"تعذّر تنفيذ الأمر ({type(error).__name__}). راجع الصلاحيات أو سجل الإدارة.",
+                ephemeral=True,
+            )
         except discord.HTTPException:
             pass
 
@@ -282,9 +306,11 @@ if "async def rex_activate_command" not in source:
 
     async def _rex_owner_only(self, interaction: discord.Interaction) -> bool:
         guild = interaction.guild
-        if guild is None or interaction.user.id != guild.owner_id:
+        if guild is None or not await self._rex_is_authorized_manager(
+            guild, interaction.user
+        ):
             await interaction.response.send_message(
-                "هذا الإجراء مخصص لمالك السيرفر الأصلي فقط.",
+                "هذا الإجراء لمالك السيرفر أو الإدارة المعتمدة فقط.",
                 ephemeral=True,
             )
             return False
@@ -371,6 +397,13 @@ if "async def rex_activate_command" not in source:
                 guild.id,
             )
 
+        bot_name_status = "اسم البوت: مساعد REX"
+        try:
+            if self.bot.user is not None and self.bot.user.name != "مساعد REX":
+                await self.bot.user.edit(username="مساعد REX")
+        except (discord.Forbidden, discord.HTTPException, TypeError, ValueError) as exc:
+            bot_name_status = f"تعذر تغيير الاسم العام للبوت تلقائياً: {str(exc)[:100]}"
+
         nickname_status = "تم تغيير لقب البوت إلى مساعد REX"
         try:
             if bot_member is not None:
@@ -405,6 +438,7 @@ if "async def rex_activate_command" not in source:
             "• تنبيه الإدارة عند حذف قناة أو تعديل صلاحياتها.",
             "• حماية السبام والمنشنات مفعّلة.",
             f"• {nickname_status}.",
+            f"• {bot_name_status}.",
             f"• سجل المراقبة: {log_channel.mention if log_channel else 'غير جاهز؛ يلزم Manage Channels'}.",
             "",
             "لن ينفّذ المساعد أنظمة REX في السيرفرات الأخرى بعد هذا التفعيل.",
