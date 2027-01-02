@@ -1060,9 +1060,9 @@ replace_once(
             )
 ''',
 '''            welcome_text = (
-                f"✨ أهلاً بك في سيرفر REX يا {discord.utils.escape_markdown(member.display_name)}!\\n"
-                "💜 نورت المكان، ووجودك بيننا يضيف له حياة.\\n"
-                "🎮 شاركنا اللعب وتعرّف على الأعضاء وابدأ رحلتك!\\n\\n"
+                f"👋 يا هلا {member.mention}!\\n"
+                f"💜 نورت سيرفر **{server_display_name}**.\\n"
+                "🎮 نتمنى لك وقتًا ممتعًا!\\n\\n"
                 f"🏆 أنت العضو رقم **{member_number}**."
             )
 ''',
