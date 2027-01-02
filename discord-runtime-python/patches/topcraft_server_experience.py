@@ -926,7 +926,6 @@ replace_once(
                     ephemeral=True,
 ''',
 '''                    file=discord.File(transcript, filename=f"{channel.name}-transcript.txt"),
-                    content="قيّم تجربتك مع TOPCRAFT:",
                     view=TopCraftTicketRatingView(self.bot, interaction.guild_id),
                     ephemeral=True,
 ''',
