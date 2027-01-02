@@ -98,6 +98,174 @@ if "async def font_channels_command" not in source:
     source = source.replace(anchor, command + anchor, 1)
 
 
+# Public REX music playback: anyone in the selected server may request a song by URL.
+if "async def rex_play_command" not in source:
+    method_start = source.index("    async def play_rex_media(")
+    method_end = source.index("    async def play_rex_voice_test(", method_start)
+    media_method = source[method_start:method_end]
+    old_signature = "    async def play_rex_media(self, guild: discord.Guild, url: str) -> str:\n"
+    new_signature = (
+        "    async def play_rex_media(\n"
+        "        self, guild: discord.Guild, url: str,\n"
+        "        voice_channel: discord.VoiceChannel | None = None,\n"
+        "    ) -> str:\n"
+    )
+    if old_signature not in media_method:
+        raise RuntimeError("Could not update the existing REX media player signature")
+    media_method = media_method.replace(old_signature, new_signature, 1)
+
+    old_channel_block = '''        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        channel_id = int(config.get("rex_voice_channel_id", 0) or 0) if isinstance(config, dict) else 0
+        voice_channel = guild.get_channel(channel_id) if channel_id else None
+        if not isinstance(voice_channel, discord.VoiceChannel):
+            raise ValueError("حدد القناة الصوتية أولًا من زر تحديد روم صوتي في لوحة الإدارة.")
+
+        voice_client = await self.connect_rex_voice(guild, voice_channel)
+'''
+    new_channel_block = '''        if voice_channel is None:
+            config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+            channel_id = int(config.get("rex_voice_channel_id", 0) or 0) if isinstance(config, dict) else 0
+            voice_channel = guild.get_channel(channel_id) if channel_id else None
+            if not isinstance(voice_channel, discord.VoiceChannel):
+                raise ValueError("لم يتم تحديد روم صوتي لتشغيل المقطع.")
+
+        voice_client = await self.connect_rex_voice(guild, voice_channel)
+'''
+    if old_channel_block not in media_method:
+        raise RuntimeError("Could not locate REX media player voice channel selection")
+    media_method = media_method.replace(old_channel_block, new_channel_block, 1)
+    source = source[:method_start] + media_method + source[method_end:]
+
+    music_methods = r'''
+    async def _rex_ensure_music_room(
+        self, guild: discord.Guild
+    ) -> discord.VoiceChannel:
+        config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
+        if not isinstance(config, dict):
+            config = {}
+
+        saved_channel_id = int(config.get("rex_music_voice_channel_id", 0) or 0)
+        channel = guild.get_channel(saved_channel_id) if saved_channel_id else None
+        if isinstance(channel, discord.VoiceChannel):
+            bot_member = guild.me
+            if bot_member is None:
+                raise RuntimeError("تعذر العثور على حساب البوت داخل السيرفر.")
+            permissions = channel.permissions_for(bot_member)
+            if not (permissions.view_channel and permissions.connect and permissions.speak):
+                raise RuntimeError(
+                    "روم الأغاني موجود، لكن البوت يحتاج صلاحيات View Channel وConnect وSpeak فيه."
+                )
+            return channel
+
+        bot_member = guild.me
+        if bot_member is None or not bot_member.guild_permissions.manage_channels:
+            raise RuntimeError(
+                "لإنشاء روم الأغاني تلقائياً، امنح البوت صلاحية Manage Channels."
+            )
+
+        category = None
+        saved_category_id = int(config.get("rex_music_category_id", 0) or 0)
+        if saved_category_id:
+            candidate = guild.get_channel(saved_category_id)
+            if isinstance(candidate, discord.CategoryChannel):
+                category = candidate
+        if category is None:
+            category = discord.utils.get(
+                guild.categories,
+                name="🎶・الموسيقى",
+            )
+        if category is None:
+            category = await guild.create_category(
+                "🎶・الموسيقى",
+                reason="إنشاء قسم الموسيقى الخاص بمساعد REX",
+            )
+
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(
+                view_channel=True,
+                connect=True,
+            ),
+            bot_member: discord.PermissionOverwrite(
+                view_channel=True,
+                connect=True,
+                speak=True,
+                manage_channels=True,
+            ),
+        }
+        channel = await guild.create_voice_channel(
+            "🎵・الأغاني",
+            category=category,
+            overwrites=overwrites,
+            reason="إنشاء روم الأغاني العام لمساعد REX",
+        )
+        config["rex_music_category_id"] = category.id
+        config["rex_music_voice_channel_id"] = channel.id
+        await self.bot.db.set_setting(guild.id, "rex_setup_config", config)
+        self.bot.logger.info(
+            "Created REX public music room guild=%s category=%s channel=%s",
+            guild.id, category.id, channel.id,
+        )
+        return channel
+
+    @app_commands.command(
+        name="play",
+        description="شغّل أغنية أو مقطعاً من رابط في روم الأغاني",
+    )
+    @app_commands.guild_only()
+    @app_commands.describe(url="الصق رابط YouTube أو SoundCloud أو TikTok أو رابط صوت مباشر")
+    async def rex_play_command(
+        self, interaction: discord.Interaction, url: str
+    ):
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message(
+                "استخدم هذا الأمر داخل سيرفر REX.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            lock = getattr(self, "_rex_public_music_lock", None)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._rex_public_music_lock = lock
+            async with lock:
+                music_channel = await self._rex_ensure_music_room(guild)
+                title = await self.play_rex_media(
+                    guild,
+                    url.strip(),
+                    voice_channel=music_channel,
+                )
+            await interaction.followup.send(
+                f"▶️ بدأ تشغيل **{discord.utils.escape_markdown(title)[:180]}** في {music_channel.mention}.\n"
+                "ادخل الروم الصوتي للاستماع. أي طلب تشغيل جديد سيستبدل المقطع الحالي.",
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except (ValueError, RuntimeError, discord.Forbidden, discord.HTTPException) as exc:
+            await interaction.followup.send(
+                f"تعذر تشغيل الرابط: {str(exc)[:320]}",
+                ephemeral=True,
+            )
+        except Exception as exc:
+            self.bot.logger.exception(
+                "Public REX music playback failed in guild %s", guild.id
+            )
+            await interaction.followup.send(
+                f"حدث خطأ أثناء تشغيل الرابط: {str(exc)[:240]}",
+                ephemeral=True,
+            )
+
+'''
+    command_anchor = '''    @app_commands.command(
+        name="orbs",
+'''
+    if source.count(command_anchor) != 1:
+        raise RuntimeError("Could not find the Orbs command insertion point for public music")
+    source = source.replace(command_anchor, music_methods + command_anchor, 1)
+
+
 # Orbs public update watcher: no personal user token, no self-bot, and no private shop scraping.
 if "async def _orbs_shop_watch_loop" not in source:
     orbs_helpers = r'''
@@ -1074,7 +1242,7 @@ if "async def rex_activate_command" not in source:
                         for item in remote_commands
                         if isinstance(item, dict) and item.get("name")
                     }
-                    for command_name in ("rex-activate", "rex-diagnose", "rex-repair"):
+                    for command_name in ("rex-activate", "rex-diagnose", "rex-repair", "play"):
                         command = self.bot.tree.get_command(command_name)
                         if command is None:
                             self.bot.logger.error(
