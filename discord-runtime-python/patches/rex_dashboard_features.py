@@ -405,57 +405,5 @@ s=rep(s,'        self.bot.add_view(ServerBuildAdminPanelView(self.bot))\n',
         '        self.bot.add_view(ServerBuildAdminPanelView(self.bot))\n        self.bot.add_view(TopCraftSuggestionsView(self.bot))\n        self.bot.add_view(TopCraftPrayerTimesView(self.bot))\n        self.bot.add_view(TopCraftQuranRequestView(self.bot))\n',"persistent community buttons")
 p.write_text(s,encoding="utf-8")
 
-# Ticket closure sends owner a private 1-5 star rating prompt.
-vp=Path("/app/aqaar/views.py"); v=vp.read_text(encoding="utf-8")
-rating=r'''
-class RexPrivateTicketRatingView(discord.ui.View):
-    def __init__(self,bot,guild_id,ticket_id,user_id):
-        super().__init__(timeout=86400)
-        self.bot,self.guild_id,self.ticket_id,self.user_id=bot,guild_id,ticket_id,user_id
-        for score in range(1,6):
-            button=discord.ui.Button(label=str(score),emoji="⭐",style=discord.ButtonStyle.primary,custom_id=f"rex:ticket-rating:{ticket_id}:{score}")
-            button.callback=self._callback(score); self.add_item(button)
-    def _callback(self,score):
-        async def submit(interaction):
-            if interaction.user.id!=self.user_id:
-                return await interaction.response.send_message("هذا التقييم لصاحب التذكرة فقط.")
-            rows=await self.bot.db.get_setting(self.guild_id,"rex_ticket_ratings",[])
-            rows=list(rows) if isinstance(rows,list) else []
-            rows.append({"ticket_id":self.ticket_id,"user_id":self.user_id,"rating":score,"created_at":discord.utils.utcnow().isoformat()})
-            await self.bot.db.set_setting(self.guild_id,"rex_ticket_ratings",rows[-200:])
-            guild=self.bot.get_guild(self.guild_id)
-            if guild:
-                cfg=await self.bot.db.get_setting(self.guild_id,"rex_setup_config",{})
-                cfg=cfg if isinstance(cfg,dict) else {}
-                log=guild.get_channel(int(cfg.get("mod_log_channel_id",0) or 0))
-                if isinstance(log,discord.TextChannel):
-                    e=discord.Embed(title="⭐ تقييم تذكرة REX",description=f"العضو: {self.user_id}\nالتذكرة: {self.ticket_id}\nالتقييم: {'⭐'*score} ({score}/5)",colour=discord.Colour(0xD4A64A))
-                    await log.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
-            await interaction.response.edit_message(content=f"شكراً لك! تم تسجيل تقييمك: {'⭐'*score} ({score}/5).",view=None)
-        return submit
-
-
-'''
-if "class RexPrivateTicketRatingView" not in v:
-    if "class TicketCloseView" not in v: raise RuntimeError("TicketCloseView missing")
-    v=v.replace("class TicketCloseView",rating+"class TicketCloseView",1)
-v=rep(v,'            await channel.delete(reason=f"Ticket deleted by {interaction.user}")\n',
-      '            rating_target=next((target for target in channel.overwrites if isinstance(target,discord.Member) and not target.bot),None)\n            if rating_target is None and isinstance(interaction.user,discord.Member): rating_target=interaction.user\n            await channel.delete(reason=f"Ticket deleted by {interaction.user}")\n',"ticket owner capture")
-anchor=r'''            else:
-                await interaction.followup.send(
-                    "✅ تم حذف غرفة التذكرة وحفظ نسخة المحادثة في قناة السجلات.",
-                    ephemeral=True,
-                )
-'''
-dm=anchor+r'''            if rating_target is not None:
-                try:
-                    await rating_target.send(
-                        "🎫 أُغلقت تذكرتك في سيرفر REX.\nشكراً لتواصلك معنا، قيّم تجربتك بالضغط على عدد النجوم:",
-                        view=RexPrivateTicketRatingView(self.bot,interaction.guild_id,channel.id,rating_target.id),
-                    )
-                except (discord.Forbidden,discord.HTTPException):
-                    self.bot.logger.info("Ticket rating DM unavailable for member %s",rating_target.id)
-'''
-v=rep(v,anchor,dm,"ticket DM rating")
-vp.write_text(v,encoding="utf-8")
+# Ticket rating is managed by the separate ticket patch.\n
 print("Patched REX welcome settings, community rooms, automatic prayer notifications and ticket DM star ratings.")
