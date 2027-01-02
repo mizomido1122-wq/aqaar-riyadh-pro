@@ -1041,13 +1041,13 @@ replace_once(
             )
 ''',
 '''            welcome_text = (
-                f"👋 يا هلا {member.mention}!\\n"
-                f"💜 نورت سيرفر **{server_display_name}**.\\n"
-                "🎮 نتمنى لك وقتًا ممتعًا!\\n\\n"
+                "✨ أهلاً بك يا سايبر أليكس!\n"
+                "💜 نورت المكان، ووجودك بيننا يضيف له حياة.\n"
+                "🎮 تعرّف على الأصدقاء، وابدأ رحلتك، وصنع أجمل الذكريات!\n\n"
                 f"🏆 أنت العضو رقم **{member_number}**."
             )
 ''',
-    "TOPCRAFT welcome line breaks",
+    "TOPCRAFT personalized welcome text",
 )
 
 path.write_text(source, encoding="utf-8")
