@@ -189,13 +189,14 @@ new_layout = '''        layout = [
                     ("tkk_tok", "TKK-TOK 🐙", "text", "مقاطع قصيرة من المجتمع."),
                     ("scams", "الاحتيالات", "text", "التنبيه عن الاحتيالات والروابط المشبوهة."),
                     ("photo_main", "photo 📷", "text", "مشاركة الصور."),
+                    ("stage_67", "67", "stage", ""),
                 ],
             ),
             (
                 "📦 Ayat · آيات",
                 [
                     ("ayat_control", "📦・لوحة التحكم", "text", "لوحة إعدادات قسم الآيات."),
-                    ("quran_control", "🔊・القرآن الكريم", "voice", ""),
+                    ("quran_control", "📦・القرآن الكريم", "voice", ""),
                 ],
             ),
             (
@@ -206,7 +207,6 @@ new_layout = '''        layout = [
                     ("levels", "Levels 📊", "text", "إعلانات المستويات والترقيات."),
                     ("english_chat", "Chat_english 🇬🇧", "text", "English chat."),
                     ("warning", "Warning 🚨", "text", "التنبيهات والتحذيرات."),
-                    ("stage_67", "67", "stage", ""),
                 ],
             ),
             (
@@ -220,7 +220,7 @@ new_layout = '''        layout = [
                 "Admin",
                 [
                     ("admin_news", "📰・أخبار・News", "text", "أخبار الإدارة."),
-                    ("marid", "Marid-🧜", "text", "خدمات مارد السيرفر."),
+                    ("marid", "Marid-🧟", "text", "خدمات مارد السيرفر."),
                     ("prayer_times", "موعد-الصلاة", "text", "مواعيد الصلاة."),
                     ("adhkar", "أذكار", "text", "الأذكار اليومية."),
                     ("game", "game 🎮", "text", "الألعاب والفعاليات."),
