@@ -1028,7 +1028,13 @@ if "async def rex_activate_command" not in source:
     ready_index = source.find(ready_marker, ready_start)
     if ready_index < 0:
         raise RuntimeError("Could not find the REX on_ready guild loop")
-    ready_prefix = '''        guarded_ids = getattr(self, "_rex_guarded_app_command_ids", set())
+    ready_prefix = '''        try:
+            if self.bot.user is not None and self.bot.user.name != "مساعد REX":
+                await self.bot.user.edit(username="مساعد REX")
+        except (discord.Forbidden, discord.HTTPException, TypeError, ValueError) as exc:
+            self.bot.logger.warning("Could not rename the global bot account to مساعد REX: %s", str(exc)[:180])
+
+        guarded_ids = getattr(self, "_rex_guarded_app_command_ids", set())
         for command in self.bot.tree.walk_commands():
             checks = getattr(command, "checks", None)
             if isinstance(checks, list) and id(command) not in guarded_ids:
