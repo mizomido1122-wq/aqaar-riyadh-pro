@@ -273,9 +273,12 @@ class RexTicketDetailsModal(discord.ui.Modal):
                 member.mention for member in staff_members
                 if member.id != interaction.user.id
             ]
+            owner_mention = f"<@{guild.owner_id}>"
+            if guild.owner_id != interaction.user.id and owner_mention not in staff_user_mentions:
+                staff_user_mentions.insert(0, owner_mention)
             ping_text = " ".join(staff_role_mentions + staff_user_mentions)
             if not ping_text:
-                ping_text = f"<@{guild.owner_id}>"
+                ping_text = owner_mention
 
             embed = discord.Embed(
                 title=f"✦ تذكرة دعم REX • #{number_text}",
@@ -325,7 +328,7 @@ class RexTicketDetailsModal(discord.ui.Modal):
                 embed=embed,
                 view=TicketCloseView(self.bot),
                 allowed_mentions=discord.AllowedMentions(
-                    users=[interaction.user, *staff_members],
+                    users=[interaction.user, discord.Object(id=guild.owner_id), *staff_members],
                     roles=roles,
                     everyone=False,
                 ),
@@ -401,12 +404,15 @@ class TicketCloseView(discord.ui.View):
         await self.bot.db.set_setting(interaction.guild_id, "rex_ticket_support_calls", calls)
 
         roles, staff_members = _rex_ticket_staff_roles(interaction.guild, config)
-        mentions = " ".join(
-            [role.mention for role in roles]
-            + [member.mention for member in staff_members if member.id != owner_id]
-        )
+        staff_user_mentions = [
+            member.mention for member in staff_members if member.id != owner_id
+        ]
+        owner_mention = f"<@{interaction.guild.owner_id}>"
+        if interaction.guild.owner_id != owner_id and owner_mention not in staff_user_mentions:
+            staff_user_mentions.insert(0, owner_mention)
+        mentions = " ".join([role.mention for role in roles] + staff_user_mentions)
         if not mentions:
-            mentions = f"<@{interaction.guild.owner_id}>"
+            mentions = owner_mention
         number_text = f"{_rex_ticket_number(channel):04d}"
         embed = discord.Embed(
             title="🔔 تم استدعاء فريق الدعم",
@@ -420,7 +426,11 @@ class TicketCloseView(discord.ui.View):
         await channel.send(
             content=f"🚨 {mentions}",
             embed=embed,
-            allowed_mentions=discord.AllowedMentions(users=staff_members, roles=roles, everyone=False),
+            allowed_mentions=discord.AllowedMentions(
+                users=[discord.Object(id=interaction.guild.owner_id), *staff_members],
+                roles=roles,
+                everyone=False,
+            ),
         )
         await interaction.response.send_message(
             "✅ تم استدعاء مالك السيرفر والإدارة والمشرفين الموجودين في فريق الدعم.",
@@ -564,7 +574,14 @@ class TicketCloseView(discord.ui.View):
                 text=f"REX_TICKET_RATING|{guild.id}|{number_text}|{owner_id}|{channel.id}"
             )
             try:
-                await owner.send(embed=rating_embed, view=RexTicketRatingView(self.bot))
+                await owner.send(
+                    embed=rating_embed,
+                    file=discord.File(
+                        io.BytesIO(transcript_bytes),
+                        filename=f"rex-ticket-{number_text}-transcript.txt",
+                    ),
+                    view=RexTicketRatingView(self.bot),
+                )
                 dm_sent = True
             except (discord.Forbidden, discord.HTTPException):
                 self.bot.logger.info(
@@ -755,6 +772,51 @@ if path_views.exists():
         "for score in range(2, 6):",
     )
     path_views.write_text(views_source, encoding="utf-8")
+
+# Give the live TOPCRAFT/REX support panel a premium REX presentation.
+premium_image_anchor = '            ticket_embed.set_image(url="attachment://topcraft-ticket.png")\n'
+premium_panel_block = '''            # REX PREMIUM TICKET PANEL
+            ticket_embed.title = "✦ REX | مركز الدعم والتذاكر"
+            ticket_embed.description = (
+                "مرحباً بك في مركز الدعم الرسمي.\\n"
+                "اختر نوع الطلب، ثم أدخل بريدك الإلكتروني أو اسمك داخل اللعبة واشرح المشكلة.\\n\\n"
+                "🔒 كل تذكرة خاصة بصاحبها وفريق الدعم فقط."
+            )
+            ticket_embed.colour = discord.Colour(0x8B5CF6)
+            ticket_embed.timestamp = discord.utils.utcnow()
+            ticket_embed.add_field(
+                name="01 • نوع الطلب",
+                value="🚨 بلاغ لاعب  •  🧰 مشكلة تقنية  •  ⚖️ اعتراض على حظر",
+                inline=False,
+            )
+            ticket_embed.add_field(
+                name="02 • بياناتك",
+                value="📧 البريد الإلكتروني أو اسم اللعبة\\n📝 وصف المشكلة بالتفصيل",
+                inline=False,
+            )
+            ticket_embed.add_field(
+                name="03 • متابعة الدعم",
+                value="يتم تنبيه مالك السيرفر والإدارة والمشرفين عند فتح التذكرة.",
+                inline=False,
+            )
+            ticket_embed.set_footer(
+                text="REX SUPPORT • PREMIUM PRIVATE CASE MANAGEMENT"
+            )
+'''
+if "REX PREMIUM TICKET PANEL" not in source:
+    if premium_image_anchor in source:
+        source = source.replace(
+            premium_image_anchor,
+            premium_panel_block + premium_image_anchor,
+            1,
+        )
+    elif 'ticket_embed.set_image(url="attachment://rex-ticket-panel.gif")' in source:
+        premium_image_anchor = '        ticket_embed.set_image(url="attachment://rex-ticket-panel.gif")\n'
+        source = source.replace(
+            premium_image_anchor,
+            premium_panel_block.replace("            ", "        ") + premium_image_anchor,
+            1,
+        )
 
 path.write_text(source, encoding="utf-8")
 print("REX enhanced ticket flow, staff alerts, support-call button, private ratings (2-5), and premium embeds applied.")
