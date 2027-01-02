@@ -448,7 +448,17 @@ role_provision = '''        if support_role is not None:
                     topcraft_role_ids[role_key] = role.id
         config["topcraft_role_ids"] = topcraft_role_ids
 '''
-replace_once(support_role_anchor, role_provision, "member and game roles")
+setup_scope_start = source.index("    async def setup_minecraft_hub")
+setup_scope_end = source.index("\n    async def configure_minecraft_native_onboarding", setup_scope_start)
+setup_scope = source[setup_scope_start:setup_scope_end]
+if role_provision not in setup_scope:
+    anchor_count = setup_scope.count(support_role_anchor)
+    if anchor_count != 1:
+        raise RuntimeError(
+            f"TOPCRAFT setup role anchor mismatch inside setup_minecraft_hub: {anchor_count}"
+        )
+    setup_scope = setup_scope.replace(support_role_anchor, role_provision, 1)
+    source = source[:setup_scope_start] + setup_scope + source[setup_scope_end:]
 
 replace_once(
 '''        for category_name, channel_specs in layout:
