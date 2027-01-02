@@ -637,6 +637,44 @@ replace_once(
     "persistent channel views",
 )
 
+# Put TOP_CRAFT categories and their channels in the same order as the design reference.
+replace_once(
+'''        posts_channel_id = int(channel_ids.get("server_posts", 0) or 0)
+''',
+'''        for category_position, (raw_name, channel_specs) in enumerate(layout):
+            styled_name = _topcraft_style_channel_name(raw_name)
+            category = next(
+                (
+                    item for item in guild.categories
+                    if item.name == styled_name
+                    or _topcraft_style_channel_name(item.name) == styled_name
+                ),
+                None,
+            )
+            if category is None:
+                continue
+            try:
+                await category.edit(position=category_position)
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+            for channel_position, (channel_key, _, channel_type, _) in enumerate(channel_specs):
+                channel = guild.get_channel(int(channel_ids.get(channel_key, 0) or 0))
+                expected = (
+                    discord.StageChannel if channel_type == "stage"
+                    else discord.VoiceChannel if channel_type == "voice"
+                    else discord.TextChannel
+                )
+                if isinstance(channel, expected) and channel.category_id == category.id:
+                    try:
+                        await channel.edit(position=channel_position)
+                    except (discord.Forbidden, discord.HTTPException):
+                        pass
+
+        posts_channel_id = int(channel_ids.get("server_posts", 0) or 0)
+''',
+    "TOP_CRAFT category and channel ordering",
+)
+
 panel_setup = r'''        rex_config = await self.bot.db.get_setting(guild.id, "rex_setup_config", {})
         if not isinstance(rex_config, dict):
             rex_config = {}
